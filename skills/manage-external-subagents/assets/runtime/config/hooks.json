@@ -1,0 +1,62 @@
+{
+  "description": "Development lifecycle hooks. SubagentStart binds a managed Relay to its direct parent's exact turn. Legacy CC-Relay and DS-Relay endings remain readable.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@LIFECYCLE_COMMAND@",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "matcher": "^(claude-relay|opencode-relay|agy-relay)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@LIFECYCLE_COMMAND@",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@LIFECYCLE_COMMAND@",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@LIFECYCLE_COMMAND@",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "^(claude-relay|opencode-relay|agy-relay|CC-Relay|DS-Relay)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@LIFECYCLE_COMMAND@",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

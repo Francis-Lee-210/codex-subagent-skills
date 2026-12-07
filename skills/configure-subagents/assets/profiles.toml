@@ -1,0 +1,39 @@
+[economy.luna-worker]
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
+
+[economy.computer-use-worker]
+model = "gpt-6.1-terra"
+model_reasoning_effort = "medium"
+
+[economy.sol-worker]
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
+
+[economy.astra-specialist]
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+
+[economy.relay]
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
+
+[capability.luna-worker]
+model = "gpt-6.2-sol"
+model_reasoning_effort = "max"
+
+[capability.computer-use-worker]
+model = "gpt-6.1-terra"
+model_reasoning_effort = "high"
+
+[capability.sol-worker]
+model = "gpt-6.2-sol"
+model_reasoning_effort = "xhigh"
+
+[capability.astra-specialist]
+model = "gpt-6.2-astra"
+model_reasoning_effort = "max"
+
+[capability.relay]
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
