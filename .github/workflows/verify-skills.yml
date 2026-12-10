@@ -14,14 +14,14 @@ jobs:
         include:
           - {os: windows-11-arm, label: Windows 11 ARM elevated, backend: elevated}
           - {os: windows-11-arm, label: Windows 11 ARM MXC, backend: mxc}
-          - {os: windows-11-arm, label: Windows 11 ARM MXC with x64 CLI, backend: mxc, x64: '1'}
+          - {os: windows-11-arm, label: Windows 11 MXC host and elevated Relay, backend: mxc, relay: elevated}
           - {os: windows-2025, label: Windows Server x64 elevated, backend: elevated}
           - {os: macos-15, label: macOS ARM}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
       TEST_WINDOWS_BACKEND: ${{ matrix.backend }}
-      TEST_OPENCODE_X64: ${{ matrix.x64 }}
+      TEST_RELAY_MODE: ${{ matrix.relay }}
       PYTHONUTF8: '1'
       PYTHONIOENCODING: utf-8
     steps:
@@ -60,6 +60,9 @@ jobs:
         id: relay
         if: ${{ !cancelled() && steps.native.outcome == 'success' }}
         run: python -B .github/scripts/cloud_setup.py external
+      - name: Verify installed read-only and workspace-write boundaries
+        if: ${{ !cancelled() && steps.relay.outcome == 'success' && runner.os == 'Windows' }}
+        run: python -B .github/scripts/sandbox_contract.py
       - name: Observe hook registration and trust in a fresh host
         if: ${{ !cancelled() && steps.relay.outcome == 'success' }}
         run: python -B .github/scripts/cloud_setup.py host relay

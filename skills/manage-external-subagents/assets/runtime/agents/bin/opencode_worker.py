@@ -50,11 +50,16 @@ def sandbox_command(command, cwd, state_dir, runtime_dir, data_dir, mode, launch
             raise ValueError("Select a native codex.exe using EXTERNAL_SUBAGENT_CODEX_BIN")
         if token_path is None or not token_path.is_file():
             raise ValueError("A live private control token is required for the Windows sandbox check")
+        sandbox_backend = os.environ.get("EXTERNAL_SUBAGENT_WINDOWS_SANDBOX", "host")
+        if sandbox_backend not in ("host", "elevated"):
+            raise ValueError("EXTERNAL_SUBAGENT_WINDOWS_SANDBOX must be host or elevated")
+        if sandbox_backend == "elevated":
+            args += ["-c", 'windows.sandbox="elevated"']
         # The elevated sandbox cannot read scripts in the user's Codex home.
         # Pass only this installed, credential-free launcher source to Python.
         entry = Path(__file__).with_name("windows_opencode_entry.py").read_text(encoding="utf-8")
         args += ["--include-managed-config", "-c", "permissions.opencode_worker.network.allow_local_binding=true",
-                 "--", sys.executable, "-I", "-B", "-c", entry, str(token_path)]
+                 "--", sys.executable, "-I", "-B", "-c", entry, str(token_path), str(runtime_dir / "tmp")]
     return [*args, *command]
 
 

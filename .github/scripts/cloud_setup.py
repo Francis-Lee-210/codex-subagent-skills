@@ -133,6 +133,8 @@ def native():
 def external():
     manager = EXTERNAL / "scripts/manage_relays.py"
     base = [sys.executable, "-B", manager, "install", "opencode", "--codex-home", CODEX_HOME, "--connection", "configured"]
+    if os.environ.get("TEST_RELAY_MODE"):
+        base += ["--windows-sandbox",os.environ["TEST_RELAY_MODE"]]
     run(*base)
     assert not (CODEX_HOME / "hooks.json").exists()
     run(*base, "--apply")

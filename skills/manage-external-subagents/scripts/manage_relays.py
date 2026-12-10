@@ -28,6 +28,7 @@ POWERSHELL_LITERAL = r"'((?:[^'‘’‚‛]|''|‘‘|’’|‚‚|‛‛)*)'"
 WINDOWS_HOOK = re.compile(f"& {POWERSHELL_LITERAL} -X utf8 -B {POWERSHELL_LITERAL}"
                           f" --hook --state-dir {POWERSHELL_LITERAL}\nexit \\$LASTEXITCODE")
 WINDOWS_MODULES = ("windows_runtime", "windows_opencode_entry")
+WINDOWS_SANDBOX_MODES = ("host", "elevated")
 
 
 def unescape_powershell(value):
@@ -206,6 +207,8 @@ def inspect_relay(cli, entry, role_path, target, state, hooks_path, hooks, hooks
               "healthy": not issues, "issues": issues}
     if "keychain_service" in entry:
         result["keychain_service"] = entry["keychain_service"]
+    if windows and cli == "opencode":
+        result["windows_sandbox"] = entry.get("windows_sandbox", "host")
     return result
 
 
@@ -227,6 +230,9 @@ def write_file(path, contents):
 
 def manage(args):
     windows = sys.platform == "win32"
+    windows_sandbox = getattr(args, "windows_sandbox", None)
+    if windows_sandbox is not None and not (windows and args.action == "install" and args.cli == "opencode"):
+        raise ValueError("--windows-sandbox applies only to installing OpenCode Relay on native Windows")
     if args.action == "install" and sys.platform != "darwin" and not (windows and args.cli == "opencode"):
         raise ValueError("OpenCode Relay supports macOS and native Windows. Claude Code and AGY Relay require macOS.")
     home = args.codex_home.expanduser().resolve()
@@ -250,7 +256,8 @@ def manage(args):
     for entry in roles.values():
         if (not isinstance(entry, dict) or not isinstance(entry.get("connection"), str)
                 or not isinstance(entry.get("fingerprint"), str)
-                or ("keychain_service" in entry and not isinstance(entry["keychain_service"], str))):
+                or ("keychain_service" in entry and not isinstance(entry["keychain_service"], str))
+                or entry.get("windows_sandbox", "host") not in WINDOWS_SANDBOX_MODES):
             raise ValueError(f"Invalid role entry in {manifest_path}")
     paths = {cli: home / "agents" / f"{cli}-relay.toml" for cli in BACKENDS}
     if args.action in ("status", "doctor"):
@@ -324,6 +331,9 @@ def manage(args):
             environment["EXTERNAL_SUBAGENT_CLAUDE_CONNECTION"] = connection
         if cli == "opencode":
             environment["EXTERNAL_SUBAGENT_OPENCODE_REQUIRE_FREE"] = "1" if connection == "free" else "0"
+            if windows:
+                windows_sandbox = windows_sandbox or previous.get("windows_sandbox", "host")
+                environment["EXTERNAL_SUBAGENT_WINDOWS_SANDBOX"] = windows_sandbox
         role_name = f"{cli}-relay"
         rendered = render_configuration(source, target, state, roles={role_name}, environ=environment)
         role = rendered[Path("agents") / path.name]
@@ -354,6 +364,8 @@ def manage(args):
         roles[cli] = {"connection": connection, "fingerprint": role_fingerprint(new_role)}
         if keychain_service:
             roles[cli]["keychain_service"] = keychain_service
+        if windows:
+            roles[cli]["windows_sandbox"] = windows_sandbox
         if windows:
             modules = ("render_dev_config", *SHARED_WORKER_MODULES, *WINDOWS_MODULES,
                        "opencode_worker", "opencode_connection")
@@ -421,8 +433,11 @@ def manage(args):
                 write_file(destination, contents)
                 rollback.callback(write_file, destination, originals[destination])
             rollback.pop_all()
-    return {**reported, "cli": cli, "connection": roles.get(cli, {}).get("connection"),
-            "applied": bool(args.apply and changes), "changed": [str(item) for item in changes]}
+    result = {**reported, "cli": cli, "connection": roles.get(cli, {}).get("connection"),
+              "applied": bool(args.apply and changes), "changed": [str(item) for item in changes]}
+    if windows_sandbox is not None:
+        result["windows_sandbox"] = windows_sandbox
+    return result
 
 
 def main():
@@ -432,6 +447,8 @@ def main():
     parser.add_argument("--codex-home", type=Path, default=Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
     parser.add_argument("--connection", choices=("direct", "cc-switch", "configured", "free", "keychain"))
     parser.add_argument("--agy-keychain-service", help="Read AGY's API key from this macOS Keychain service at launch")
+    parser.add_argument("--windows-sandbox", choices=WINDOWS_SANDBOX_MODES,
+                        help="Use the host sandbox or explicitly select elevated for this Windows OpenCode Relay")
     parser.add_argument("--relay-model", help="Codex transport model ID")
     parser.add_argument("--relay-effort", choices=("none", "low", "medium", "high", "xhigh", "max", "ultra"))
     parser.add_argument("--apply", action="store_true", help="Write changes. Omit to preview")

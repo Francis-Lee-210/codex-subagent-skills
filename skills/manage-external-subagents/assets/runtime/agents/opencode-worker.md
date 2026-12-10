@@ -10,7 +10,7 @@ Selecting free-only mode during Skill setup adds `EXTERNAL_SUBAGENT_OPENCODE_REQ
 
 Copy the shell assignments from the rendered Relay instructions into each shell invocation below. They identify the Python interpreter, the worker script in this copy and the shared hook state. A fresh shell needs the same assignments.
 
-On native Windows, use the PowerShell assignments. The role binds to standalone `opencode.exe` and `codex.exe`. Configure the selected provider in OpenCode on the same Windows host. Use a Codex Windows sandbox that enforces the Relay's private-file read restrictions. Review the five installed hooks in Codex before dispatching.
+On native Windows, use the PowerShell assignments. The role binds to standalone `opencode.exe` and `codex.exe`. Configure the selected provider in OpenCode on the same Windows host. Use a Codex Windows sandbox that enforces the Relay's private-file read restrictions. Review the five installed hooks in Codex before dispatching. If project access fails under MXC, the owner can select the Windows elevated sandbox for OpenCode through the Relay manager. Codex manages any required provisioning and enforces organization policy.
 
 ## Start and isolate
 

@@ -81,6 +81,12 @@ def verify(codex_home, project, opencode, codex):
         env.update(HOME=str(root), USERPROFILE=str(root), CODEX_HOME=str(codex_home), PYTHONUTF8='1',
                    EXTERNAL_SUBAGENT_OPENCODE_BIN=str(opencode), EXTERNAL_SUBAGENT_CODEX_BIN=str(codex),
                    OPENCODE_CONFIG_DIR=str(root))
+        if os.name == 'nt':
+            import tomllib
+            role = tomllib.loads((codex_home/"agents/opencode-relay.toml").read_text(encoding="utf-8"))["developer_instructions"]
+            sandbox_selection = re.search(r"\$env:EXTERNAL_SUBAGENT_WINDOWS_SANDBOX = '(host|elevated)'",role)[1]
+            assert sandbox_selection == (os.environ.get("TEST_RELAY_MODE") or "host")
+            env["EXTERNAL_SUBAGENT_WINDOWS_SANDBOX"] = sandbox_selection
         (root / 'opencode.json').write_text(json.dumps({
             'model': 'fixture/' + MODEL,
             'providers': {'fixture': {
@@ -163,6 +169,12 @@ def verify(codex_home, project, opencode, codex):
                                         print(f'New OpenCode processes while the test provider is paused: {len(running)}.',
                                               flush=True)
                                         assert running, 'No new OpenCode process observed during the paused request'
+                                    manifests = (json.loads(f.read_bytes()) for f in (state/"events").glob("*/*/manifest.json"))
+                                    active = next(x for x in manifests if x.get("relay_scope")==relay)
+                                    ref = 'worker:v1:'+active['session_id']+':'+active['run_id']
+                                    response = subprocess.check_output(base+["--run-ref",ref,"--control","status","--cwd",str(project)],env=env,cwd=project,timeout=15)
+                                    assert json.loads(response)["run_id"]==active["run_id"]
+                                    print("Authenticated control request reached the active worker.",flush=True)
                                     run_hook('Interrupt', session, parent_turn)
                                     break
                         output, err = proc.communicate(timeout=138)

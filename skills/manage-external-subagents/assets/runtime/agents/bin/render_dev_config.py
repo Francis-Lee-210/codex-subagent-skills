@@ -52,6 +52,11 @@ def render_configuration(root, target, state, *, roles=None, environ=None, inher
                 if selection not in ("0", "1"):
                     raise ValueError("OpenCode free-only setting must be 0 or 1")
                 exports["EXTERNAL_SUBAGENT_OPENCODE_REQUIRE_FREE"] = selection
+            if windows and cli == "opencode":
+                selection = environment.get("EXTERNAL_SUBAGENT_WINDOWS_SANDBOX", "host")
+                if selection not in ("host", "elevated"):
+                    raise ValueError("Windows Relay sandbox selection must be host or elevated")
+                exports["EXTERNAL_SUBAGENT_WINDOWS_SANDBOX"] = selection
             if windows:
                 shell = [f"${key} = {powershell_literal(value)}" for key, value in bindings.items()]
                 shell.extend(f"$env:{key} = {powershell_literal(value)}" for key, value in exports.items())

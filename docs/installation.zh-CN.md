@@ -42,6 +42,6 @@ Codex 会发现新增的 Skill；如果菜单尚未刷新，重新打开 Codex�
 
 这三个 Skill 是 Codex 可发现的说明文件。Windows 原生 Codex 支持 skills 和自定义 subagents，因此可以安装这些 Skill，并配置 Codex 内部角色；默认 Codex home 为 `%USERPROFILE%\.codex`，用户级角色位于 `%USERPROFILE%\.codex\agents\`，项目级角色位于项目的 `.codex/agents/`。[Windows 桌面应用](https://learn.chatgpt.com/docs/windows/windows-app) · [自定义 subagents](https://developers.openai.com/codex/subagents)
 
-在原生 Windows 上，使用已配置好 API 的 OpenCode V2、Windows 版 Codex CLI 和 Python 3.11+。让 `$manage-external-subagents` 预览 OpenCode 安装，确认后写入。打开新的本地 Codex 聊天，审核并信任五个 hooks，再派发一次小任务。Windows 需要支持拒绝读取私有文件的 MXC 或 elevated 沙箱。安装器沿用 Codex 的沙箱设置。WSL 的外部 Relay 尚待适配。[Windows 沙箱](https://learn.chatgpt.com/docs/windows/windows-sandbox)
+在原生 Windows 上，使用已配置好 API 的 OpenCode V2、Windows 版 Codex CLI 和 Python 3.11+。让 `$manage-external-subagents` 预览 OpenCode 安装，确认后写入。打开新的本地 Codex 聊天，审核并信任五个 hooks，再派发一次小任务。Windows 需要支持拒绝读取私有文件的 MXC 或 elevated 沙箱。安装器沿用 Codex 的沙箱设置。 如果 OpenCode 在 MXC 中无法访问项目目录，可让 Skill 预览仅给 OpenCode 选用 `elevated` 沙箱；首次配置可能需要管理员许可。其他 Codex 任务继续使用自己的沙箱设置。WSL 的外部 Relay 尚待适配。[Windows 沙箱](https://learn.chatgpt.com/docs/windows/windows-sandbox)
 
 安装 Skill 只是让 Codex 获得配置说明。第一次接入时，agent 根据你的选择准备角色和 hooks。Codex 要求信任新 hooks 时，请在官方界面查看命令并完成信任，再开新聊天。用一条只含测试文字的任务检查实际使用的 CLI、模型和回传结果。停止、权限交互和恢复会话可以分别验证。[Codex hooks 的信任设置](https://developers.openai.com/codex/hooks/)
