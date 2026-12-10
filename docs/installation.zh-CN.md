@@ -30,7 +30,7 @@ Copy-Item -LiteralPath $source -Destination $destination -Recurse
 
 Codex 会发现新增的 Skill；如果菜单尚未刷新，重新打开 Codex。[Codex 的 Skill 发现规则](https://developers.openai.com/codex/skills/)
 
-有现成 CLI 和 API 的人可以要求沿用，API Key 通过供应商或 CLI 的本机配置输入。
+有现成 CLI 和 API 的人可以要求沿用，API Key 通过供应商或 CLI 的本机配置输入。没有时，`$setup-subagents` 会先按系统检查 CLI 和 API 准备情况，再给安装或接入指引。OpenCode 用户也可以选择可用的内置免费模型。
 
 ## 选择适合的方案
 
@@ -42,6 +42,18 @@ Codex 会发现新增的 Skill；如果菜单尚未刷新，重新打开 Codex�
 
 这三个 Skill 是 Codex 可发现的说明文件。Windows 原生 Codex 支持 skills 和自定义 subagents，因此可以安装这些 Skill，并配置 Codex 内部角色；默认 Codex home 为 `%USERPROFILE%\.codex`，用户级角色位于 `%USERPROFILE%\.codex\agents\`，项目级角色位于项目的 `.codex/agents/`。[Windows 桌面应用](https://learn.chatgpt.com/docs/windows/windows-app) · [自定义 subagents](https://developers.openai.com/codex/subagents)
 
-在原生 Windows 上，使用已配置好 API 的 OpenCode V2、Windows 版 Codex CLI 和 Python 3.11+。让 `$manage-external-subagents` 预览 OpenCode 安装，确认后写入。打开新的本地 Codex 聊天，审核并信任五个 hooks，再派发一次小任务。Windows 需要支持拒绝读取私有文件的 MXC 或 elevated 沙箱。安装器沿用 Codex 的沙箱设置。如果 OpenCode 在 MXC 中无法访问项目目录，可让 Skill 预览仅给 OpenCode 选用 `elevated` 沙箱；首次配置可能需要管理员许可。其他 Codex 任务继续使用自己的沙箱设置。WSL 的外部 Relay 尚待适配。[Windows 沙箱](https://learn.chatgpt.com/docs/windows/windows-sandbox)
+原生 Windows 的 OpenCode Relay 已在 Windows 11 ARM64 和 Windows Server 2025 x64 上通过 `elevated` 沙箱验收。Windows 11 可以让其他 Codex 任务继续使用 MXC，只为 OpenCode Relay 选用 `elevated`。同版 OpenCode 2.4.2 在 MXC 云测中无法进入项目目录，Relay 会报告错误并清理。[Windows 与 macOS 集成验收](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48509626864) · [Windows 沙箱](https://learn.chatgpt.com/docs/windows/windows-sandbox)
+
+安装前准备 Windows 原生 Codex CLI、Python 3.11+ 和 OpenCode V2。先在 OpenCode 里配置自己的 API，或选择当前可用的内置免费模型。`$setup-subagents` 可检查准备情况；若要单独预览连接，请先切换到 `manage-external-subagents` Skill 文件夹，再在 PowerShell 运行：
+
+```powershell
+py -3 -B .\scripts\manage_relays.py install opencode --connection configured --windows-sandbox elevated
+py -3 -B .\scripts\manage_relays.py install opencode --connection configured --windows-sandbox elevated --apply
+py -3 -B .\scripts\manage_relays.py doctor opencode
+```
+
+第一条只显示将要修改的文件，审阅后再运行第二条。要使用免费入口，把两条命令中的 `--connection configured` 改成 `--connection free`。安装后，在 Codex hooks 界面审核并信任五个 hooks，再打开新聊天做一次任务回传检查。Elevated 沙箱首次配置可能需要系统管理员批准。
+
+从 v0.2.0 升级时，先下载完整的新安装包并备份已有 Skill 文件夹。把每个旧文件夹与新版对照，合并更新，同时保留自己的改动。内嵌的配套 Skill 安装器会向已有文件夹补充缺少的文件并保留已有文件，不会更新已有文件。更新后的外部接入 Skill 可预览并更新受管 Relay。安装器会沿用连接、模型、推理强度和沙箱模式。若受管角色有本地改动会报告冲突。应用运行时更新前，对照并保留自己的 worker 文件改动。WSL 的外部 Relay 尚待适配。
 
 安装 Skill 只是让 Codex 获得配置说明。第一次接入时，agent 根据你的选择准备角色和 hooks。Codex 要求信任新 hooks 时，请在官方界面查看命令并完成信任，再开新聊天。用一条只含测试文字的任务检查实际使用的 CLI、模型和回传结果。停止、权限交互和恢复会话可以分别验证。[Codex hooks 的信任设置](https://developers.openai.com/codex/hooks/)

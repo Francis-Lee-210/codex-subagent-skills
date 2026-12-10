@@ -27,7 +27,7 @@ Running routine checks on a lighter model or at lower reasoning effort can reduc
 
 The setup skill offers to install or complete any companion skills from its bundled archive after you approve. Role presets and Relay management scripts use Python 3.11 or later.
 
-Repair fills missing files only. When upgrading, compare each installed Skill folder with the new release and merge the changes you want. Preserve your customized roles and settings.
+Repair adds missing files to an existing companion folder and preserves files that are already there. It does not update those existing files. To upgrade from v0.2.0, download the full v0.3.0 package, compare each installed Skill folder with its new counterpart, and merge the changes you want. After updating the external-management Skill, use its preview to review an OpenCode Relay update. It retains the selected connection, model, reasoning effort, and sandbox mode. If the managed role was locally edited, the manager reports the conflict. Compare and preserve any local worker edits before applying the runtime update.
 
 ### Personal installation from Codex
 
@@ -61,7 +61,17 @@ Copy all three folders under `skills/` if you want every entry point available i
 
 Model availability and reasoning levels depend on your Codex account and workspace. Browser and desktop actions also require a role with Computer Use access. [Role presets](skills/configure-subagents/references/model-profiles.en.md)
 
-**Native Windows.** OpenCode 2.4.2 completed dispatch, resume and cancellation with the Codex elevated sandbox on Windows 11 ARM64 and Windows Server 2025 x64. On our Windows 11 MXC runner, OpenCode could not enter the project directory. Users can select `--windows-sandbox elevated` just for OpenCode and keep their usual sandbox for other Codex tasks. [Windows Relay setup](skills/manage-external-subagents/references/supported-clis.en.md)
+### Native Windows OpenCode setup
+
+The Windows Relay was tested on Windows 11 ARM64 and Windows Server 2025 x64 with Codex's `elevated` sandbox. Windows 11 can keep MXC for regular Codex tasks and select `elevated` for this Relay alone. OpenCode 2.4.2 could not enter the project under MXC in our cloud test. The Relay reports the problem and cleans up. [Windows and macOS acceptance run](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48509626864)
+
+Install the native Codex CLI, Python 3.11+, and OpenCode V2. Configure a supported API in OpenCode, or select its available built-in free model. Then ask Codex to inspect the CLI and connection and show the Relay changes before applying them:
+
+```text
+$setup-subagents I use native Windows. Check Codex, Python and OpenCode and whether OpenCode can use my selected API. If anything is missing, guide me through it. Then preview the OpenCode Relay with the elevated sandbox for this Relay only. Show me the changes before applying them.
+```
+
+When Codex installs the five hooks, review and trust them in the Codex hooks interface, then open a new chat. The installation guide has PowerShell commands for configured and built-in free connections. [Windows Relay setup](skills/manage-external-subagents/references/supported-clis.en.md)
 
 ## Example prompts
 
