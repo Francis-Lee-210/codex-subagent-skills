@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Give quick checks, browser work, and difficult debugging their own Codex subagents. Choose a model and reasoning level for each role, then let Codex route work by task. On macOS, you can also delegate to Claude Code, OpenCode, or Antigravity and follow the work from Codex.
+Give quick checks, browser work, and difficult debugging their own Codex subagents. Choose a model and reasoning level for each role, then let Codex route work by task. Delegate to OpenCode on native Windows or macOS and follow its progress in Codex. macOS also supports Claude Code and Antigravity.
 
 ## What it looks like
 
@@ -19,7 +19,7 @@ flowchart TD
     E --> F["Main Codex chat<br/>Verify the fix and report the result"]
 ```
 
-The final report brings the reproduction steps, the code change, and the tests run into one place. If the cause spans several modules, the main chat can bring in a specialist. On macOS it can also send a self-contained check to an installed Relay using a provider you authorize and review the findings when they return.
+The final report brings the reproduction steps, the code change, and the tests run into one place. If the cause spans several modules, the main chat can bring in a specialist. It can also send a self-contained check to an installed Relay using a provider you authorize and review the findings when they return.
 
 Running routine checks on a lighter model or at lower reasoning effort can reduce quota consumption. Luna can return the failing assertion and its file and line, so later rounds in the main chat carry only the relevant evidence. Parallel checks can shorten elapsed time. Each handoff adds context and coordination work, so total token use, cost, and time depend on how the task is split. [Codex subagent guidance](https://developers.openai.com/codex/subagents)
 
@@ -57,7 +57,7 @@ Copy all three folders under `skills/` if you want every entry point available i
 | --- | --- |
 | [`$setup-subagents`](skills/setup-subagents/SKILL.md) | Recommends a split by task, available models, tool access, and how you want to use your quota. Configure at project or personal scope. |
 | [`$configure-subagents`](skills/configure-subagents/SKILL.md) | Change roles, models, reasoning levels, or routing rules. Start with the economy or capability preset and adjust individual roles. |
-| [`$manage-external-subagents`](skills/manage-external-subagents/SKILL.md) | On macOS, connect an external CLI, check the local installation, or update an existing relay. |
+| [`$manage-external-subagents`](skills/manage-external-subagents/SKILL.md) | Connect OpenCode on native Windows or macOS, manage other supported macOS CLIs, and diagnose or update an installation. |
 
 Model availability and reasoning levels depend on your Codex account and workspace. Browser and desktop actions also require a role with Computer Use access. [Role presets](skills/configure-subagents/references/model-profiles.en.md)
 
@@ -72,8 +72,9 @@ $manage-external-subagents Connect my existing OpenCode configuration and verify
 
 | Workflow | Platform |
 | --- | --- |
-| Configure native Codex roles | macOS and native Windows. The Windows setup path is documented, with testing on a Windows machine still pending. |
-| Run the bundled external relays | macOS. Requires local Codex CLI, Python 3.11+, and the selected external CLI. |
+| Configure native Codex roles | macOS and native Windows. |
+| Run OpenCode Relay | Native Windows or macOS with local Codex CLI, Python 3.11+, and OpenCode V2. |
+| Run Claude Code or Antigravity Relay | macOS with local Codex CLI, Python 3.11+, and the selected CLI. |
 
 The relay uses the external CLI and the provider you select. Supported paths include Claude Code with a compatible API such as DeepSeek, OpenCode with a supported API configuration or an available built-in free DeepSeek model, and Antigravity with the Gemini API. Configure the provider credentials locally. External API usage follows the selected provider's terms. [External CLI setup](skills/manage-external-subagents/references/supported-clis.en.md)
 

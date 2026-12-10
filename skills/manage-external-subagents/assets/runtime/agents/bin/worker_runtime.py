@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import base64
 import ctypes
-import fcntl
 import hashlib
 import json
 import math
@@ -22,10 +21,23 @@ import stat
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 from uuid import UUID, uuid4
 
 from runtime_paths import state_directory
+
+if os.name == "nt":
+    import windows_runtime
+    from windows_runtime import lock_fd, open_private_fd
+else:
+    import fcntl
+
+    def lock_fd(fd, unlock=False):
+        fcntl.flock(fd, fcntl.LOCK_UN if unlock else fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def open_private_fd(path, flags, mode=0o600):
+        return os.open(path, flags | os.O_NOFOLLOW, mode)
 
 _emit_lock = threading.Lock()
 _active_journal = None
@@ -158,12 +170,28 @@ def canonical_id(value):
 
 
 def socket_directory(state_dir):
+    if os.name == "nt":
+        return state_dir / "control_tokens"
     # macOS AF_UNIX paths are short; state directories can be deeply nested.
     prefix = hashlib.sha256(str(state_dir.resolve()).encode()).hexdigest()[:16]
     return Path("/private/tmp") / ("worker-control-" + prefix)
 
 
+def runtime_parent():
+    return Path(tempfile.gettempdir()).resolve() if os.name == "nt" else Path("/private/tmp")
+
+
+def make_temp_runtime(prefix):
+    if os.name == "nt":
+        path = runtime_parent() / (prefix + str(uuid4()))
+        windows_runtime.directory(path, create=True)
+        return path
+    return Path(tempfile.mkdtemp(prefix=prefix, dir=runtime_parent()))
+
+
 def ensure_private_directory(path):
+    if os.name == "nt":
+        return windows_runtime.directory(path, create=True)
     if path.is_symlink():
         raise ValueError("private directory is a symlink")
     path.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -173,23 +201,40 @@ def ensure_private_directory(path):
 
 
 def _private_file(path):
+    if os.name == "nt":
+        fd = open_private_fd(path, os.O_RDONLY)
+        try:
+            return private_file_stat(fd)
+        finally:
+            os.close(fd)
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
         raise ValueError("event record must be an owner-only regular file")
     return info
 
 
+def private_file_stat(fd, *, single_link=True):
+    info = os.fstat(fd)
+    if (not stat.S_ISREG(info.st_mode) or (single_link and info.st_nlink != 1)
+            or (os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077))):
+        raise ValueError("record must be an owner-only regular file")
+    return info
+
+
 def _open_private(path, mode="r"):
     flags = os.O_RDONLY if mode == "r" else os.O_RDWR
-    fd = os.open(path, flags | os.O_NOFOLLOW)
-    info = os.fstat(fd)
-    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
+    fd = open_private_fd(path, flags)
+    try:
+        private_file_stat(fd)
+    except BaseException:
         os.close(fd)
-        raise ValueError("event record must be an owner-only regular file")
+        raise
     return os.fdopen(fd, mode, encoding="utf-8")
 
 
 def _existing_private_directory(path):
+    if os.name == "nt":
+        return windows_runtime.directory(path)
     info = path.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("event directory must be owner-only and not a symlink")
@@ -197,7 +242,7 @@ def _existing_private_directory(path):
 
 def _write_private_json(path, value):
     temporary = path.with_name(path.name + "." + str(uuid4()) + ".tmp")
-    fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    fd = open_private_fd(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(value, handle, ensure_ascii=False)
@@ -227,10 +272,10 @@ class EventJournal:
         self.meta_path = self.path / "manifest.json"
         self.lock_handle = self.event_handle = None
         try:
-            fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            fd = open_private_fd(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_RDWR)
             self.lock_handle = os.fdopen(fd, "w+")
-            fcntl.flock(self.lock_handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fd = os.open(self.event_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+            lock_fd(self.lock_handle.fileno())
+            fd = open_private_fd(self.event_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             self.event_handle = os.fdopen(fd, "w", encoding="utf-8")
             self.manifest = {"version": 2, "backend": backend,
                              "session_id": session_id, "run_id": self.run_id,
@@ -452,7 +497,7 @@ def read_events(state_dir, session_id, run_id, after=0, limit=20,
                         destination = Path(output_file).expanduser()
                         if not destination.is_absolute():
                             raise ValueError("--output-file requires an absolute path")
-                        fd = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+                        fd = open_private_fd(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                         with os.fdopen(fd, "wb") as handle:
                             handle.write(content)
                             handle.flush()
@@ -517,6 +562,8 @@ def _deactivate_journal(journal):
 def _process_may_be_alive(pid):
     if not isinstance(pid, int) or pid <= 0:
         return True
+    if os.name == "nt":
+        return windows_runtime.process_status(pid)[1]
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -556,6 +603,14 @@ def _owned_tree_confirmed_dead(manifest):
     known = manifest.get("owned_processes")
     if not isinstance(known, list) or not known:
         return False
+    if os.name == "nt":
+        # The job contains the launcher and all descendants, including short-lived intermediaries.
+        root = known[0]
+        return (len(known) == 1 and isinstance(root, dict)
+                and type(root.get("pid")) is int and root["pid"] > 0
+                and manifest.get("process_group_id") == root["pid"]
+                and _valid_identity(root.get("started")) and root["started"].startswith("win:")
+                and windows_runtime.tree_gone(root["pid"], root["started"]))
     snapshot = ProcessTracker.snapshot()
     if not snapshot:
         return False
@@ -576,7 +631,7 @@ def acknowledge_events(state_dir, session_id, run_id, through, checksum, *, back
     with _open_private(lock_path, "r+") as handle:
         while True:
             try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock_fd(handle.fileno())
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
@@ -639,7 +694,7 @@ def cleanup_events(state_dir, *, session_id=None, confirm=False, manual=False,
                 lock_handle = _open_private(run_path / "run.lock", "r+")
                 try:
                     try:
-                        fcntl.flock(lock_handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        lock_fd(lock_handle.fileno())
                     except BlockingIOError:
                         skipped.append({"path": str(run_path), "reason": "active lock"})
                         continue
@@ -711,7 +766,7 @@ def cleanup_events(state_dir, *, session_id=None, confirm=False, manual=False,
                 path = item["path"]
                 _existing_private_directory(path)
                 with _open_private(path / "run.lock", "r+") as lock_handle:
-                    fcntl.flock(lock_handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    lock_fd(lock_handle.fileno())
                     _private_file(path / "manifest.json")
                     with _open_private(path / "manifest.json") as meta_handle:
                         manifest = json.load(meta_handle)
@@ -767,7 +822,7 @@ def check_record(state_dir, session_id, cwd, lock=False, *, backend="claude-code
     handle = _open_private(path)
     try:
         if lock:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_fd(handle.fileno())
         record = json.load(handle)
         if not isinstance(record, dict):
             raise ValueError("session metadata must be an object")
@@ -786,10 +841,10 @@ def check_record(state_dir, session_id, cwd, lock=False, *, backend="claude-code
 def create_record(state_dir, session_id, cwd, model="default", *, backend="claude-code"):
     ensure_private_directory(state_dir)
     path = state_dir / (session_id + ".json")
-    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    fd = open_private_fd(path, os.O_CREAT | os.O_EXCL | os.O_RDWR)
     handle = os.fdopen(fd, "w+", encoding="utf-8")
     try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock_fd(handle.fileno())
         json.dump(session_record(session_id, cwd, model, backend=backend), handle)
         handle.flush()
         os.fsync(handle.fileno())
@@ -802,6 +857,10 @@ def create_record(state_dir, session_id, cwd, model="default", *, backend="claud
 
 def _handle_identity(path, kind="file"):
     info = path.lstat()
+    if os.name == "nt":
+        # The Windows controller publishes a private endpoint file, not a filesystem socket.
+        info = _private_file(path)
+        return {"device": info.st_dev, "inode": info.st_ino}
     valid_type = stat.S_ISSOCK(info.st_mode) if kind == "socket" else stat.S_ISREG(info.st_mode)
     if not valid_type or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("control handle must be owner-only and not a symlink")
@@ -816,22 +875,30 @@ def _matches_handle(path, identity, kind="file"):
     return True
 
 
-def _runtime_record(runtime, snapshot, *, allow_legacy=False, backend="claude-code"):
+def _runtime_record(runtime, snapshot, *, allow_legacy=False, after_sandbox=False, backend="claude-code"):
     if runtime is None:
         return None
     runtime, snapshot = Path(runtime), Path(snapshot)
-    _existing_private_directory(runtime)
     prefixes = {"claude-code": ("claude-worker-runtime-",),
                 "opencode": ("opencode-worker-runtime-",),
                 "agy": ("agy-worker-runtime-",)}[backend]
     if allow_legacy and backend == "claude-code":
         prefixes += ("ds-claude-runtime-",)
-    if (runtime.parent != Path("/private/tmp") or not runtime.name.startswith(prefixes)
+    if (runtime.parent != runtime_parent() or not runtime.name.startswith(prefixes)
             or snapshot.parent != runtime):
         raise ValueError("invalid owned runtime snapshot path")
-    info = runtime.lstat()
+    if os.name == "nt" and after_sandbox:
+        info = windows_runtime.owned_path(runtime, after_sandbox=True)
+        marker = windows_runtime.owned_path(snapshot, after_sandbox=True)
+        if not stat.S_ISDIR(info.st_mode) or not stat.S_ISREG(marker.st_mode) or marker.st_nlink != 1:
+            raise ValueError("invalid sandbox temporary runtime or ownership marker")
+        snapshot_identity = {"device": marker.st_dev, "inode": marker.st_ino}
+    else:
+        _existing_private_directory(runtime)
+        info = runtime.lstat()
+        snapshot_identity = _handle_identity(snapshot)
     return {"path": str(runtime), "device": info.st_dev, "inode": info.st_ino,
-            "snapshot": str(snapshot), "snapshot_identity": _handle_identity(snapshot)}
+            "snapshot": str(snapshot), "snapshot_identity": snapshot_identity}
 
 
 def _validate_runtime(record, *, backend="claude-code"):
@@ -840,14 +907,23 @@ def _validate_runtime(record, *, backend="claude-code"):
     if not isinstance(record, dict):
         raise ValueError("invalid runtime ownership record")
     runtime, snapshot = Path(record.get("path", "")), Path(record.get("snapshot", ""))
-    if _runtime_record(runtime, snapshot, allow_legacy=True, backend=backend) != record:
+    if _runtime_record(runtime, snapshot, allow_legacy=True, after_sandbox=True, backend=backend) != record:
         raise ValueError("runtime snapshot belongs to another run or has been damaged")
     for directory, dirs, files in os.walk(runtime, followlinks=False):
         for name in dirs + files:
             info = (Path(directory) / name).lstat()
-            if info.st_uid != os.getuid() or stat.S_ISLNK(info.st_mode):
+            if (stat.S_ISLNK(info.st_mode) or (os.name == "nt" and
+                    info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT) or
+                    (os.name != "nt" and info.st_uid != os.getuid())):
                 raise ValueError("runtime contains an unsafe entry")
     return runtime
+
+
+def _remove_runtime(path, record):
+    if os.name == "nt":
+        windows_runtime.remove_runtime(path, Path(record["snapshot"]))
+    else:
+        shutil.rmtree(path)
 
 
 class SessionOwnership:
@@ -864,7 +940,7 @@ class SessionOwnership:
         self.token_path = self.directory / (session_id + ".token")
         self.socket_path = socket_directory(state_dir) / (session_id + ".sock")
         ensure_private_directory(self.socket_path.parent)
-        fd = os.open(self.path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        fd = open_private_fd(self.path, os.O_CREAT | os.O_RDWR)
         self.handle = os.fdopen(fd, "r+")
         self.journal, self.owner, self.recovered = None, None, None
         self.closed = False
@@ -873,7 +949,7 @@ class SessionOwnership:
             info, opened = _private_file(self.path), os.fstat(self.handle.fileno())
             if (info.st_dev, info.st_ino) != (opened.st_dev, opened.st_ino):
                 raise ValueError("session lock inode changed while opening")
-            fcntl.flock(self.handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_fd(self.handle.fileno())
             self._recover()
         except BaseException:
             self.handle.close()
@@ -896,7 +972,7 @@ class SessionOwnership:
         path = _run_path(self.state_dir, self.session_id, run_id)
         with _open_private(path / "run.lock", "r+") as run_lock:
             try:
-                fcntl.flock(run_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock_fd(run_lock.fileno())
             except BlockingIOError as exc:
                 raise ValueError("previous run is still locked") from exc
             with _open_private(path / "manifest.json") as handle:
@@ -907,7 +983,8 @@ class SessionOwnership:
                     or manifest.get("worker_started") != owner.get("worker_started")
                     or manifest.get("owned_runtime") != owner.get("runtime")):
                 raise ValueError("stale owner and run journal disagree")
-            if not _identity_dead(owner.get("pid"), owner.get("worker_started"), ProcessTracker.snapshot()):
+            snapshot = None if os.name == "nt" else ProcessTracker.snapshot()
+            if not _identity_dead(owner.get("pid"), owner.get("worker_started"), snapshot):
                 raise ValueError("previous worker is live or its identity is unknown")
             if not _owned_tree_confirmed_dead(manifest):
                 raise ValueError("previous owned process tree is live or its identity is unknown")
@@ -925,7 +1002,7 @@ class SessionOwnership:
                 if _matches_handle(target, identity, kind):
                     target.unlink()
             if runtime is not None:
-                shutil.rmtree(runtime)
+                _remove_runtime(runtime, owner["runtime"])
             if manifest.get("status") == "active":
                 manifest.update(status="abandoned", ended_at=time.time())
             if _matches_handle(self.owner_path, owner_identity):
@@ -979,7 +1056,7 @@ class SessionOwnership:
                 raise ValueError("control owner changed during close")
             self.remove_handles()
             if runtime is not None:
-                shutil.rmtree(runtime)
+                _remove_runtime(runtime, self.owner["runtime"])
             self.owner_path.unlink()
             with self.journal.lock:
                 self.journal.manifest["cleanup_confirmed"] = True
@@ -1034,6 +1111,9 @@ def process_info(pid):
     """Read birth, parent and group in the same kernel record, or leave them unknown."""
     if type(pid) is not int or pid <= 0:
         return None
+    if os.name == "nt":
+        started, alive = windows_runtime.process_status(pid)
+        return (None, started, "S" if alive else "Z", None) if started else None
     if sys.platform == "darwin":
         if _libproc is not None:
             info = _ProcBSDInfo()
@@ -1076,11 +1156,16 @@ def process_identity(pid):
 
 def _valid_identity(value):
     return isinstance(value, str) and bool(re.fullmatch(
-        r"darwin:[1-9][0-9]*:[0-9]{6}|linux:[0-9a-f-]{36}:[0-9]+", value))
+        r"darwin:[1-9][0-9]*:[0-9]{6}|linux:[0-9a-f-]{36}:[0-9]+|win:[1-9][0-9]*", value))
 
 
 def _identity_dead(pid, started, snapshot):
-    if type(pid) is not int or not _valid_identity(started) or not snapshot:
+    if type(pid) is not int or pid <= 0 or not _valid_identity(started):
+        return False
+    if os.name == "nt":
+        current, alive = windows_runtime.process_status(pid)
+        return (not alive or (current is not None and current != started)) if started.startswith("win:") else False
+    if not snapshot:
         return False
     current = snapshot.get(pid)
     if current is None:
@@ -1251,7 +1336,21 @@ def _signal_group(proc, sig, tracker):
         return False
 
 
+def track_process(proc, on_change):
+    if os.name == "nt":
+        job = proc.relay_job
+        on_change(proc.pid, {proc.pid: job.identity})
+        return job
+    return ProcessTracker(proc.pid, on_change=on_change)
+
+
 def stop_group(proc, tracker=None):
+    if os.name == "nt":
+        job = proc.relay_job
+        try:
+            return job.stop()
+        finally:
+            job.close()
     owned_tracker = tracker is None
     if tracker is None and proc.returncode is not None:
         # A reaped Popen cannot prove that this numeric PID still names its child.

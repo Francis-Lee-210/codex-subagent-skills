@@ -1,8 +1,18 @@
 # 本地 Codex 接入外部 CLI
 
-随包的 Relay 在 macOS 上运行，需要本地 Codex、Codex CLI 和 Python 3.11 或更高版本。worker 使用 macOS 沙箱、进程身份检查及 Unix socket 控制任务。Windows 可配置 Codex 原生角色。Windows 原生环境和 WSL 暂无这套 Relay 的完整实现。
+原生 Windows 可接入 OpenCode V2，macOS 支持 OpenCode、Claude Code 和 AGY。需要本机 Codex CLI、Python 3.11+ 和选定的 CLI。
 
 安装脚本解析当前 `CODEX_HOME`，默认使用 `~/.codex`。指定其他安装时加 `--codex-home /absolute/path`，并在验收时打开使用同一配置位置的 Codex。
+
+在原生 Windows PowerShell 中，从本 Skill 目录运行以下命令。先确认 OpenCode 自己能使用选定的供应商。
+
+```powershell
+py -3 -B .\scripts\manage_relays.py install opencode --connection configured
+py -3 -B .\scripts\manage_relays.py install opencode --connection configured --apply
+py -3 -B .\scripts\manage_relays.py doctor opencode
+```
+
+使用支持拒绝读取私有文件的 Codex Windows 沙箱（MXC 或 elevated）。安装器沿用现有沙箱设置。第二条命令在用户确认预览后运行。 如果 OpenCode 在 MXC 下启动时报告工作区访问错误，可以向用户提供仅为 OpenCode 启用 `elevated` 沙箱的选项。在上述两条 `install` 命令中追加 `--windows-sandbox elevated`。Codex 可能需要管理员批准完成该沙箱的初次设置。以后用 `--windows-sandbox host` 恢复跟随宿主。同一个 Codex home 的新聊天中，审核已安装的 hooks，再验证一次实际派发。
 
 ## 在 CLI 里准备连接
 
@@ -30,7 +40,7 @@
 
 ### OpenCode + 自有 API
 
-已用 OpenCode 的用户可以沿用现有支持的 API 连接。对于 OpenAI 兼容端点，可在用户 `~/.config/opencode/opencode.jsonc` 或自己的 `OPENCODE_CONFIG_DIR` 配置供应商。模型 ID 在此示例里是 `personal/my-model`，按供应商真实模型名修改 `modelID`。让用户在本机向私有文件 `~/.config/opencode/keys/personal` 存入 Key，并将文件权限设为 `0600`。已有基于环境变量的接入可沿用 CLI 支持的 `{env:VARIABLE}`。保留其他现用配置。安装时选 `--connection configured`。[OpenCode 自定义供应商](https://opencode.ai/docs/providers/) · [OpenCode 配置变量](https://opencode.ai/docs/config/#variables)
+已用 OpenCode 的用户可以沿用现有支持的 API 连接。对于 OpenAI 兼容端点，可在用户 `~/.config/opencode/opencode.jsonc` 或自己的 `OPENCODE_CONFIG_DIR` 配置供应商。模型 ID 在此示例里是 `personal/my-model`，按供应商真实模型名修改 `modelID`。让用户在本机的私有文件 `~/.config/opencode/keys/personal` 存入 Key。macOS 可使用 `0600`，Windows 可用当前用户的私有目录及 Windows 文件访问权限。Windows 的 `~` 指向 `%USERPROFILE%`。已有基于环境变量的接入可沿用 CLI 支持的 `{env:VARIABLE}`。保留其他现用配置。安装时选 `--connection configured`。[OpenCode 自定义供应商](https://opencode.ai/docs/providers/) · [OpenCode 配置变量](https://opencode.ai/docs/config/#variables)
 
 ```jsonc
 {

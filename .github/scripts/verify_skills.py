@@ -67,14 +67,20 @@ def verify():
             assert output["relay_defaults"] == profiles[profile]["relay"]
         print("Both native role presets passed.", flush=True)
 
-        if sys.platform == "darwin":
+        if sys.platform in ("darwin", "win32"):
             manager = dest / "manage-external-subagents/scripts/manage_relays.py"
             env.update(EXTERNAL_SUBAGENT_OPENCODE_BIN=sys.executable, EXTERNAL_SUBAGENT_CODEX_BIN=sys.executable)
             run(manager, "install", "opencode", "--apply")
             run(manager, "doctor", "opencode")
             (config / "hooks.json").unlink()
             assert run(manager, "doctor", "opencode", check=False).returncode != 0, "Missing hooks went undetected"
-            print("macOS offline Relay diagnosis passed.")
+            print("OpenCode offline Relay diagnosis passed.")
+
+        if sys.platform == "win32":
+            runtime = dest / "manage-external-subagents/assets/runtime/agents/bin"
+            subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(root / ".github/tests"),
+                            "-p", "test_windows_runtime.py", "-v"], cwd=home, check=True,
+                           env={**env, "PYTHONPATH": str(runtime)})
 
 
 if __name__ == "__main__":

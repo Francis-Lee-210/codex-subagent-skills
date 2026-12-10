@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-查一个配置、操作浏览器、排查难复现的 bug，可以交给不同的 Codex 子代理。给每个角色定好模型和推理强度，之后就能让 Codex 按任务分派。在 macOS 上，还能把任务交给 Claude Code、OpenCode 或 Antigravity，在 Codex 里看进度和结果。
+查一个配置、操作浏览器、排查难复现的 bug，可以交给不同的 Codex 子代理。给每个角色定好模型和推理强度，之后就能让 Codex 按任务分派。在原生 Windows 或 macOS 上，还可以把任务交给 OpenCode，在 Codex 里看进度和结果。macOS 也支持 Claude Code 和 Antigravity。
 
 ## 实际怎么协作
 
@@ -19,7 +19,7 @@ flowchart TD
     E --> F["Codex 主聊天<br/>验收修复并汇报结果"]
 ```
 
-最终报告会汇总复现步骤、代码改动和运行过的测试。如果问题横跨多个模块，主聊天可以再请专家角色排查。在 macOS 上，也可以把范围明确的检查交给已安装的 Relay，通过你授权的供应商执行，结果回到主聊天统一核对。
+最终报告会汇总复现步骤、代码改动和运行过的测试。如果问题横跨多个模块，主聊天可以再请专家角色排查。也可以把范围明确的检查交给已安装的 Relay，通过你授权的供应商执行，结果回到主聊天统一核对。
 
 日常检查使用轻量模型或较低的推理档，有机会节省 Codex 额度。比如 Luna 可以只回传失败的断言、文件名和行号，后续主聊天只需带上相关证据。能独立开展的检查可以并行，缩短等待时间。每次交接仍需要额外的上下文和协调工作，实际 token 用量、费用和耗时取决于如何分工。[Codex 子代理指南](https://developers.openai.com/codex/subagents)
 
@@ -57,7 +57,7 @@ $setup-subagents 帮当前项目按省额度方案配置。浏览器操作交给
 | --- | --- |
 | [`$setup-subagents`](skills/setup-subagents/SKILL.md) | 根据任务、可用模型、工具权限和额度偏好推荐分工。可选择只配置当前项目，或写入个人配置。 |
 | [`$configure-subagents`](skills/configure-subagents/SKILL.md) | 调整角色、模型、推理强度和任务分派。可从省额度或能力优先预设起步，再单独调整某个角色。 |
-| [`$manage-external-subagents`](skills/manage-external-subagents/SKILL.md) | 在 macOS 上接入外部 CLI，检查本地安装，或更新现有 Relay。 |
+| [`$manage-external-subagents`](skills/manage-external-subagents/SKILL.md) | 在原生 Windows 或 macOS 上接入 OpenCode，管理其他受支持的 macOS CLI，诊断或更新本机 Relay。 |
 
 可用的模型和推理档位取决于你的 Codex 账号和工作区。要实际操作浏览器或桌面，角色还需要有 Computer Use 权限。[角色预设](skills/configure-subagents/references/model-profiles.md)
 
@@ -72,8 +72,9 @@ $manage-external-subagents 接入我已经配置好的 OpenCode，用一个小�
 
 | 功能 | 平台 |
 | --- | --- |
-| 配置 Codex 原生角色 | macOS 和 Windows 原生环境。已提供 Windows 配置路径，仍待 Windows 实机验证。 |
-| 运行随包提供的外部 Relay | macOS，需要本机 Codex CLI、Python 3.11 或更高版本，以及选定的外部 CLI。 |
+| 配置 Codex 原生角色 | macOS 和 Windows 原生环境。 |
+| 运行 OpenCode Relay | 原生 Windows 或 macOS，需要本机 Codex CLI、Python 3.11+ 和 OpenCode V2。 |
+| 运行 Claude Code 或 Antigravity Relay | macOS，需要本机 Codex CLI、Python 3.11+ 和选定的 CLI。 |
 
 Relay 会调用你选定的外部 CLI 和供应商。可用方式包括 Claude Code 接 DeepSeek 等兼容 API、OpenCode 沿用受支持的 API 配置或选用当前可用的内置免费 DeepSeek 模型，以及 Antigravity 接 Gemini API。在本机配置凭据，外部 API 的用量按选定供应商的规则计算。[外部 CLI 接入指南](skills/manage-external-subagents/references/supported-clis.md)
 
