@@ -59,7 +59,7 @@ def sandbox_command(command, cwd, state_dir, runtime_dir, data_dir, mode, launch
         # Pass only this installed, credential-free launcher source to Python.
         entry = Path(__file__).with_name("windows_opencode_entry.py").read_text(encoding="utf-8")
         args += ["--include-managed-config", "-c", "permissions.opencode_worker.network.allow_local_binding=true",
-                 "--", sys.executable, "-I", "-B", "-c", entry, str(token_path), str(runtime_dir / "tmp")]
+                 "--", sys.executable, "-I", "-B", "-c", entry, str(token_path)]
     return [*args, *command]
 
 

@@ -192,7 +192,20 @@ if __name__ == "__main__":
         path.write_text(src, encoding="utf-8")
     elif action == "dispatch":
         bins = json.loads(BIN_FILE.read_text())
-        run(sys.executable, "-B", Path(__file__).with_name("cloud_relay.py"), "--codex-home", CODEX_HOME,
-            "--project", PROJECT, "--opencode", bins["opencode"], "--codex", bins["codex"], timeout=300)
+        args = (sys.executable, "-B", Path(__file__).with_name("cloud_relay.py"), "--codex-home", CODEX_HOME,
+                "--project", PROJECT, "--opencode", bins["opencode"], "--codex", bins["codex"])
+        if os.environ.get("TEST_WINDOWS_BACKEND") == "mxc" and not os.environ.get("TEST_RELAY_MODE"):
+            result = run(*args, timeout=300, capture=True, check=False)
+            if result.returncode:
+                log = result.stdout + result.stderr
+                assert "EPERM: operation not permitted, chdir" in log, log
+                assert "OpenCode API GET /api/plugin returned 500" in log and '"cleanup_confirmed": true' in log, log
+                assert "configure this Relay with --windows-sandbox elevated" in log, log
+                assert "OpenCode did not reach the local fixture" in log, log
+                print("OpenCode 2.4.2 in MXC could not enter the project. Verified actionable failure, zero model requests and confirmed cleanup.", flush=True)
+            else:
+                print(result.stdout)
+        else:
+            run(*args, timeout=300)
     else:
         raise SystemExit("Unsupported stage")

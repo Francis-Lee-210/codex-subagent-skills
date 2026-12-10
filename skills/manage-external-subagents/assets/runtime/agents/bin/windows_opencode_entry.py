@@ -19,7 +19,4 @@ if __name__ == "__main__":
         os.close(fd)
         print("Windows sandbox did not deny access to the Relay control directory.", file=sys.stderr)
         sys.exit(86)
-    # OpenCode's Windows command resolver temporarily changes directory and
-    # then returns to its process cwd. Keep that cwd in granted scratch space.
-    # Its API requests and native sessions carry the actual project directory.
-    sys.exit(subprocess.run(sys.argv[3:], cwd=sys.argv[2]).returncode)
+    sys.exit(subprocess.run(sys.argv[2:]).returncode)

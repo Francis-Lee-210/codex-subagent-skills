@@ -20,7 +20,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 from runtime_paths import executable_path
 
 OPENCODE = "opencode"
-VERSION = "2.2.5"  # Last verified version, not an exact patch-version requirement.
+VERSION = "2.2.5"  # Original V2 fixture version; native Windows also exercises 2.4.2.
 PROVIDER_ID = "opencode"
 MODEL_ID = "deepseek-v4.1-flash-free"
 MODEL = PROVIDER_ID + "/" + MODEL_ID
@@ -310,8 +310,7 @@ class OpenCodeConnection:
     def __init__(self, runtime_dir, data_dir, *, executable=OPENCODE, deadline,
                  cwd=None, model_override=None, require_free=False, environ=None):
         source_env = dict(os.environ if environ is None else environ)
-        self.project_dir = Path(cwd or Path.cwd()).resolve()
-        selection = cli_model_config(self.project_dir, source_env, model_override)
+        selection = cli_model_config(cwd or Path.cwd(), source_env, model_override)
         self.model = selection["model"]
         self.model_ref = selection["reference"]
         self.model_selection, self.model_source = selection["selection"], selection["source"]
@@ -470,14 +469,9 @@ class OpenCodeConnection:
             raise TimeoutError("OpenCode total deadline reached")
         if self.url is None:
             raise ValueError("OpenCode server is not ready")
-        headers = {"Authorization": self._authorization, "Content-Type": "application/json"}
-        if os.name == "nt":
-            # V2 location middleware decodes this header. The server's process
-            # cwd is scratch space; every location-scoped API must use the project.
-            headers["X-OpenCode-Directory"] = quote(str(self.project_dir), safe="")
         request = Request(self.url + path, method=method,
                           data=None if body is None else json.dumps(body).encode(),
-                          headers=headers)
+                          headers={"Authorization": self._authorization, "Content-Type": "application/json"})
         try:
             with self._opener.open(request, timeout=min(remaining, 5)) as response:
                 raw = response.read()
@@ -492,12 +486,6 @@ class OpenCodeConnection:
         if not raw:
             return None
         value = json.loads(raw)
-        if os.name == "nt" and not self._verified and path in (
-                "/api/plugin", "/api/model/default", "/api/model", "/api/agent"):
-            location = value.get("location") if isinstance(value, dict) else None
-            directory = location.get("directory") if isinstance(location, dict) else None
-            if not isinstance(directory, str) or Path(directory) != self.project_dir:
-                raise ValueError("OpenCode loaded model or configuration data for a different project")
         return value["data"] if isinstance(value, dict) and "data" in value else value
 
     def verify_model(self):

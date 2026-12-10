@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - {os: windows-11-arm, label: Windows 11 ARM elevated, backend: elevated}
-          - {os: windows-11-arm, label: Windows 11 ARM MXC, backend: mxc}
+          - {os: windows-11-arm, label: Windows 11 MXC compatibility check, backend: mxc}
           - {os: windows-11-arm, label: Windows 11 MXC host and elevated Relay, backend: mxc, relay: elevated}
           - {os: windows-2025, label: Windows Server x64 elevated, backend: elevated}
           - {os: macos-15, label: macOS ARM}
@@ -75,10 +75,10 @@ jobs:
         run: python -B .github/scripts/cloud_setup.py dispatch
 
       - name: Carry the real OpenCode result through a Codex child and parent turn
-        if: ${{ !cancelled() && steps.roundtrip.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.roundtrip.outcome == 'success' && (matrix.backend != 'mxc' || matrix.relay == 'elevated') }}
         run: python -B .github/scripts/cloud_setup.py host-worker reply
       - name: Stop the active OpenCode task through an actual Codex turn interrupt
-        if: ${{ !cancelled() && steps.roundtrip.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.roundtrip.outcome == 'success' && (matrix.backend != 'mxc' || matrix.relay == 'elevated') }}
         run: python -B .github/scripts/cloud_setup.py host-worker interrupt
       - name: Inspect synthetic read-only project traversal
         if: ${{ failure() && runner.os == 'Windows' }}

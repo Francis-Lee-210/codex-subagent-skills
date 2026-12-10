@@ -6,7 +6,7 @@ OpenCode V2 runs on native Windows and macOS. macOS also supports Claude Code an
 
 The manager uses the current `CODEX_HOME`, which defaults to `~/.codex`. If you use a different Codex home, pass `--codex-home /absolute/path` and open Codex with that same home when you verify the setup.
 
-Use a Codex Windows sandbox that enforces denied read paths (MXC or elevated). The installer uses the existing sandbox settings. From the Skill folder in native Windows PowerShell, preview the installation. If OpenCode reports a workspace access error under MXC, you can select the elevated sandbox for this Relay only. Add `--windows-sandbox elevated` when previewing and applying the installation. Codex may request administrator approval to provision the sandbox. Use `--windows-sandbox host` to follow the host preference again. After approving it, apply and check the result.
+OpenCode 2.4.2 completed dispatch in the elevated sandbox on Windows 11 ARM64 and Windows Server 2025 x64. On our Windows 11 MXC runner, the same CLI returned `EPERM` when entering the project. The installer uses the existing sandbox settings. From the Skill folder in native Windows PowerShell, preview the installation. If OpenCode reports a workspace access error under MXC, you can select the elevated sandbox for this Relay only. Add `--windows-sandbox elevated` when previewing and applying the installation. Codex may request administrator approval to provision the sandbox. Use `--windows-sandbox host` to follow the host preference again. After approving it, apply and check the result.
 
 ```powershell
 py -3 -B .\scripts\manage_relays.py install opencode --connection configured
