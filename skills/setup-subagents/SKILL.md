@@ -10,7 +10,7 @@ description: >-
 
 按用户选定的范围完成首次配置。已点名的 CLI、模型、作用范围和套餐偏好直接沿用。已有部分配置时，查看生效的角色和连接，仅补齐用户需要的部分。
 
-开始前识别 Codex 当前运行在 macOS、Windows 原生模式还是 WSL。当前分发包的外部 worker 只针对 macOS 实现并验证；Windows/WSL 用户仍可完成内部角色初始化，但外部步骤需要说明平台边界并跳过，不可安装或启动包内的 Claude Code、OpenCode 或 AGY worker。
+开始前识别 Codex 当前运行在 macOS、Windows 原生模式还是 WSL。macOS 可接入 Claude Code、OpenCode 或 AGY。原生 Windows 可配置内部角色并接入 OpenCode V2，默认沿用用户已配置的 API；按外部接入指南检查原生 CLI、沙箱与 hooks。Windows 配置建议应说明已验证的 elevated 路线；若宿主使用 MXC，可让用户选择仅为 OpenCode 使用 elevated。WSL 的外部 Relay 尚待适配。
 
 ## 1. 简短介绍与选择
 

@@ -10,6 +10,8 @@ Selecting free-only mode during Skill setup adds `EXTERNAL_SUBAGENT_OPENCODE_REQ
 
 Copy the shell assignments from the rendered Relay instructions into each shell invocation below. They identify the Python interpreter, the worker script in this copy and the shared hook state. A fresh shell needs the same assignments.
 
+On native Windows, use the PowerShell assignments. The role binds to standalone `opencode.exe` and `codex.exe`. Configure the selected provider in OpenCode on the same Windows host. Use a Codex Windows sandbox that enforces the Relay's private-file read restrictions. Review the five installed hooks in Codex before dispatching. If project access fails under MXC, the owner can select the Windows elevated sandbox for OpenCode through the Relay manager. Codex manages any required provisioning and enforces organization policy.
+
 ## Start and isolate
 
 Use a fresh `opencode-relay` and the explicit owner-only `--state-dir`. Read both `RELAY_LIFECYCLE_RELAY_SCOPE` and `RELAY_LIFECYCLE_OWNER_SCOPE` from the same developer message supplied at your current SubagentStart. This pair covers ordinary input and tool-woken parents. `LifecycleBinding(..., backend="opencode")` checks the exact registered pair, native `CODEX_THREAD_ID` and role. A missing, ended or conflicting binding blocks launch.
@@ -28,7 +30,18 @@ The exact scoped task goes here.
 TASK
 ```
 
-The total timeout is 1–3600 seconds and includes server startup and permission waits. Use 1800 when the parent has not chosen a value. The process handles SIGINT, SIGTERM and SIGHUP and observes precise lifecycle ending records. There is no heartbeat or renewable lease.
+On Windows, use this PowerShell command after the rendered assignments. Set UTF-8 before piping the task to Python. Use the actual project path and current lifecycle scopes.
+
+```powershell
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$workerArgs = @('-X', 'utf8', '-B', $worker_script, '--state-dir', $worker_state)
+$task = @'
+The exact scoped task goes here.
+'@
+$task | & $worker_python @workerArgs --name opencode-task --cwd 'C:\work\project' --sandbox workspace-write --timeout 1800 --owner-scope OWNER_UUID --relay-scope RELAY_UUID
+```
+
+The total timeout is 1–3600 seconds and includes server startup and permission waits. Use 1800 when the parent has not chosen a value. The process observes precise lifecycle ending records. On macOS it also handles SIGINT, SIGTERM and SIGHUP. There is no heartbeat or renewable lease.
 
 The worker launches a dedicated localhost server, not OpenCode's shared background service. It reads CLI model/provider settings, including JSONC and project precedence, then projects only the selected provider into a private configuration. With no configured model, it asks the native default-model API before narrowing the snapshot and submitting input. Direct configured API credentials and the selected provider's supported environment credentials may be included in that private snapshot; unrelated credentials, plugins, MCP integrations and skills are excluded. OAuth/plugin-based authentication and managed configuration are not currently supported. Keep credentials out of this project and model-selection file.
 
@@ -59,11 +72,18 @@ For `worker.input_required`, retain the exact request ID and session. A permissi
 ANSWER
 ```
 
+In PowerShell, reuse the same `$workerArgs` and supply the control arguments directly.
+
+```powershell
+& $worker_python @workerArgs --control poll --run-ref RUN_REF --after 0
+'{"behavior":"allow"}' | & $worker_python @workerArgs --control respond --run-ref RUN_REF --request-id REQUEST_ID
+```
+
 Duplicate identical replies are acknowledged without resubmitting; conflicting or expired replies fail. Do not retry an unconfirmed prompt submission automatically, because the server may already have accepted it.
 
 ## Stop, deliver and resume
 
-`--control cancel --run-ref RUN_REF` requests cancellation. The worker interrupts OpenCode, terminates its owned process group and tracked descendants, and reports whether cleanup was confirmed. The same cleanup runs for normal completion, timeout and lifecycle stop. Inability to confirm cleanup prevents a successful final event. Process tracking retains the documented sampling/PID-race limitations of the shared runtime.
+`--control cancel --run-ref RUN_REF` requests cancellation. The worker interrupts OpenCode, terminates the process tree it owns, and reports whether cleanup was confirmed. The same cleanup runs for normal completion, timeout and lifecycle stop. Inability to confirm cleanup prevents a successful final event.
 
 After the launch tool returns, obtain its actual exit code and read the persisted terminal event:
 
@@ -86,9 +106,16 @@ Require exit 0, a verified `worker.final`, and confirmed cleanup. Immediately be
   --through SEQ --sha256 EVENT_SHA256
 ```
 
+The equivalent PowerShell delivery commands use the same event sequence and checksum.
+
+```powershell
+& $worker_python @workerArgs --events --run-ref RUN_REF --event-id SEQ --complete
+& $worker_python @workerArgs --acknowledge --run-ref RUN_REF --through SEQ --sha256 EVENT_SHA256
+```
+
 ACK establishes retrieval/readiness to display, not proof of UI display. Report genuine failures rather than answering the assignment yourself.
 
-Resume with a fresh Relay/current scopes, the same state and cwd, and `--resume SESSION_UUID`. The worker restores the same native OpenCode session from its persistent isolated data. Missing/incompatible state is an error, not permission to start silently elsewhere. Claude sessions and bindings cannot be resumed as OpenCode. Temporary per-run files are removed after confirmed cleanup; the isolated session data remains for resume. Delete the whole development fixture only after verification no longer needs it.
+Resume with a fresh Relay/current scopes, the same state and cwd, and `--resume SESSION_UUID`. The worker restores the same native OpenCode session from its persistent isolated data. On Windows this data lives under `%LOCALAPPDATA%\CodexExternalSubagent\opencode\`, grouped by Relay installation and session. Keep that directory when resuming or updating. Missing/incompatible state is an error, not permission to start silently elsewhere. Claude sessions and bindings cannot be resumed as OpenCode. Temporary per-run files are removed after confirmed cleanup; the isolated session data remains for resume. Delete the whole development fixture only after verification no longer needs it.
 
 ## Verification boundary
 

@@ -7,10 +7,10 @@ description: Connect, inspect, update, troubleshoot, or remove external CLI suba
 
 外部 CLI 运行任务，Codex 的 Relay 负责委派、处理交互和回传。修改 Relay 自身使用的 Codex 模型或思考强度时，使用 `configure-subagents` 的角色配置流程。修改外部执行模型时，沿用当前连接并调整 CLI 或外部模型覆盖文件。
 
-随包的 Relay 安装和运行使用 macOS 的进程管理及沙箱。Windows 上可以用 `configure-subagents` 配置 Codex 内部角色，也可以调查 CLI 的基础委派能力。完整的 Relay 流程目前限 macOS。
+原生 Windows 的随包 Relay 支持 OpenCode V2。使用 Windows 原生的 Codex、OpenCode 和 Python，先检查用户选定的连接和 Windows 沙箱，再预览安装。macOS 支持 OpenCode、Claude Code 和 AGY。其他组合按下文的 CLI 可行性流程处理。
 
 1. 核对用户指定的 CLI、本机可执行文件、Codex 配置范围和有效外部连接。已指定供应商或 CLI 时直接检查该组合。只有 API Key 的用户先在相应 CLI 支持的本机位置完成凭据配置。需要展示错误时，只返回必要的脱敏信息。
-2. 用 [`scripts/manage_relays.py`](scripts/manage_relays.py) 查看状态、运行离线诊断或预览变更。安装前选定 CLI、连接方式和目标 Codex home。排查已有接入时，用 `doctor <cli>` 检查角色、绑定的可执行文件、运行文件和本机生命周期 hooks。根据 `issues` 报告缺项。使用对应 CLI 的官方安装说明。[已支持的 CLI](references/supported-clis.md) · [English CLI guide](references/supported-clis.en.md)
+2. 用 [`scripts/manage_relays.py`](scripts/manage_relays.py) 查看状态、运行离线诊断或预览变更。安装前选定 CLI、连接方式和目标 Codex home。排查已有接入时，用 `doctor <cli>` 检查角色、绑定的可执行文件、运行文件和本机生命周期 hooks。根据 `issues` 报告缺项。Windows 默认沿用 Codex 沙箱。若 OpenCode 在 MXC 中无法进入项目目录，可预览仅为此 Relay 选择 `--windows-sandbox elevated` 的配置，向用户说明可能出现的系统授权。使用对应 CLI 的官方安装说明。[已支持的 CLI](references/supported-clis.md) · [English CLI guide](references/supported-clis.en.md)
 3. 在新 Codex 聊天中核对角色与 hooks。使用用户同意的连接发送合成短任务，确认外部 worker 的记录、实际供应商、模型和 Codex 收到的结果。OpenCode 需要确认所选模型完成实际推理，AGY 的成功回复由 Relay 原样交付。停止、权限问答和恢复均按实际完成的检查报告。已运行的任务保留它启动时选择的连接。
 
 用户要求把 OpenCode 设为默认外部助手时，按接入参考更新所选作用域现有的任务分配规则。已点名的角色、任务需要的工具和用户授权优先。[默认外部助手设置](references/supported-clis.md#将-opencode-设为默认外部助手)

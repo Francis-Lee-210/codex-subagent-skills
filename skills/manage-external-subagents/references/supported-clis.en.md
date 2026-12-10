@@ -2,9 +2,19 @@
 
 **English** · [简体中文](supported-clis.md)
 
-The bundled relays run on macOS and require local Codex, the Codex CLI, Python 3.11 or later, and the external CLI you want to use. The workers use the macOS sandbox, process identity checks, and Unix sockets. You can configure native Codex roles on Windows.
+OpenCode V2 runs on native Windows and macOS. macOS also supports Claude Code and Antigravity. Install the native Codex CLI, Python 3.11+, and your selected CLI.
 
 The manager uses the current `CODEX_HOME`, which defaults to `~/.codex`. If you use a different Codex home, pass `--codex-home /absolute/path` and open Codex with that same home when you verify the setup.
+
+OpenCode 2.4.2 completed dispatch in the elevated sandbox on Windows 11 ARM64 and Windows Server 2025 x64. On our Windows 11 MXC runner, the same CLI returned `EPERM` when entering the project. The installer uses the existing sandbox settings. From the Skill folder in native Windows PowerShell, preview the installation. If OpenCode reports a workspace access error under MXC, you can select the elevated sandbox for this Relay only. Add `--windows-sandbox elevated` when previewing and applying the installation. Codex may request administrator approval to provision the sandbox. Use `--windows-sandbox host` to follow the host preference again. After approving it, apply and check the result.
+
+```powershell
+py -3 -B .\scripts\manage_relays.py install opencode --connection configured
+py -3 -B .\scripts\manage_relays.py install opencode --connection configured --apply
+py -3 -B .\scripts\manage_relays.py doctor opencode
+```
+
+Open a new local Codex chat with the same Codex home, review the installed hooks, and dispatch a small task through the chosen provider.
 
 ## Prepare the CLI connection
 
@@ -34,7 +44,7 @@ Choose `--connection free` to select `opencode/deepseek-v4.1-flash-free` through
 
 ### OpenCode with your own API
 
-Choose `--connection configured` to use an existing supported API connection. For an OpenAI-compatible endpoint, add the provider to `~/.config/opencode/opencode.jsonc` or to the configuration under `OPENCODE_CONFIG_DIR`. Replace `actual-provider-model` with the model ID supplied by your provider. Store the key in a private local file, for example with permissions `0600`, or reuse OpenCode's supported `{env:VARIABLE}` syntax. [OpenCode providers](https://opencode.ai/docs/providers/) · [Configuration variables](https://opencode.ai/docs/config/#variables)
+Choose `--connection configured` to use an existing supported API connection. For an OpenAI-compatible endpoint, add the provider to `~/.config/opencode/opencode.jsonc` or to the configuration under `OPENCODE_CONFIG_DIR`. Replace `actual-provider-model` with the model ID supplied by your provider. Store the key in a private local file using Windows file permissions or macOS mode `0600`, or reuse OpenCode's supported `{env:VARIABLE}` syntax. [OpenCode providers](https://opencode.ai/docs/providers/) · [Configuration variables](https://opencode.ai/docs/config/#variables)
 
 ```jsonc
 {

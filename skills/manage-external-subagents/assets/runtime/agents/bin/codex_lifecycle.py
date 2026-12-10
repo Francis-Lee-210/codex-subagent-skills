@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager, ExitStack
-import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
-import stat
 import sys
 import time
 from uuid import UUID, uuid4
 
 from runtime_paths import state_directory as default_state_directory
+from worker_runtime import (
+    _existing_private_directory, ensure_private_directory, lock_fd, open_private_fd, private_file_stat,
+)
 
 PROTOCOL_VERSION = 2
 RELAY_ROLE = "claude-relay"
@@ -72,19 +73,16 @@ def _parent_turn(event):
 
 def _directory(path, create=False):
     if create:
-        path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    info = path.lstat()
-    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
-            or info.st_mode & 0o077):
-        raise ValueError("lifecycle directory must be owner-only and not a symlink")
+        ensure_private_directory(path)
+    else:
+        _existing_private_directory(path)
 
 
 def _read(path):
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    fd = open_private_fd(path, os.O_RDONLY)
     with os.fdopen(fd, "rb") as handle:
-        info = os.fstat(handle.fileno())
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                or info.st_mode & 0o077 or info.st_size > MAX_RECORD_BYTES):
+        # A POSIX record may briefly have both its temporary and published link.
+        if private_file_stat(fd, single_link=False).st_size > MAX_RECORD_BYTES:
             raise ValueError("invalid private lifecycle record")
         value = json.loads(handle.read(MAX_RECORD_BYTES + 1))
     if not isinstance(value, dict):
@@ -95,14 +93,17 @@ def _read(path):
 def _create(path, value):
     """Publish a complete, immutable record once; concurrent publishers agree."""
     temporary = path.with_name("." + path.name + "." + str(uuid4()) + ".tmp")
-    fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    fd = open_private_fd(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(value, handle, ensure_ascii=False, separators=(",", ":"))
             handle.flush()
             os.fsync(handle.fileno())
         try:
-            os.link(temporary, path, follow_symlinks=False)
+            if os.name == "nt":
+                os.rename(temporary, path)  # Windows rename atomically fails when the target exists.
+            else:
+                os.link(temporary, path, follow_symlinks=False)
             return True
         except FileExistsError:
             _read(path)
@@ -195,21 +196,18 @@ class ScopeRegistry:
         with ExitStack() as handles:
             for key in sorted(set(keys)):
                 path = self.root / "locks" / (key + ".lock")
-                fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+                fd = open_private_fd(path, os.O_CREAT | os.O_RDWR)
                 handles.callback(os.close, fd)
-                info = os.fstat(fd)
-                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                        or info.st_mode & 0o077):
-                    raise ValueError("invalid private lifecycle lock")
+                private_file_stat(fd)
                 while True:
                     try:
-                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        lock_fd(fd)
                         break
                     except BlockingIOError:
                         if time.monotonic() >= deadline:
                             raise ValueError("lifecycle arbitration timed out")
                         time.sleep(0.005)
-                handles.callback(fcntl.flock, fd, fcntl.LOCK_UN)
+                handles.callback(lock_fd, fd, True)
             yield
 
     def end(self, kind, session_id, turn_id, event_name, agent_id=None):
