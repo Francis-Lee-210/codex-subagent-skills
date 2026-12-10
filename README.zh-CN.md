@@ -61,6 +61,8 @@ $setup-subagents 帮当前项目按省额度方案配置。浏览器操作交给
 
 可用的模型和推理档位取决于你的 Codex 账号和工作区。要实际操作浏览器或桌面，角色还需要有 Computer Use 权限。[角色预设](skills/configure-subagents/references/model-profiles.md)
 
+**原生 Windows。** Windows 11 ARM64 和 Windows Server 2025 x64 已用 Codex 的 `elevated` 沙箱跑通 OpenCode 2.4.2 的派发、恢复和中断。在 Windows 11 的 MXC 云机上，同版 OpenCode 无法进入项目目录。用户可以只给 OpenCode 选择 `--windows-sandbox elevated`，其余 Codex 任务沿用原设置。[Windows 接入步骤](skills/manage-external-subagents/references/supported-clis.md)
+
 ## 可以直接这样问
 
 ```text

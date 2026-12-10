@@ -61,6 +61,8 @@ Copy all three folders under `skills/` if you want every entry point available i
 
 Model availability and reasoning levels depend on your Codex account and workspace. Browser and desktop actions also require a role with Computer Use access. [Role presets](skills/configure-subagents/references/model-profiles.en.md)
 
+**Native Windows.** OpenCode 2.4.2 completed dispatch, resume and cancellation with the Codex elevated sandbox on Windows 11 ARM64 and Windows Server 2025 x64. On our Windows 11 MXC runner, OpenCode could not enter the project directory. Users can select `--windows-sandbox elevated` just for OpenCode and keep their usual sandbox for other Codex tasks. [Windows Relay setup](skills/manage-external-subagents/references/supported-clis.en.md)
+
 ## Example prompts
 
 ```text

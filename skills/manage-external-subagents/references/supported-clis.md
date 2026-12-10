@@ -12,7 +12,7 @@ py -3 -B .\scripts\manage_relays.py install opencode --connection configured --a
 py -3 -B .\scripts\manage_relays.py doctor opencode
 ```
 
-使用支持拒绝读取私有文件的 Codex Windows 沙箱（MXC 或 elevated）。安装器沿用现有沙箱设置。第二条命令在用户确认预览后运行。 如果 OpenCode 在 MXC 下启动时报告工作区访问错误，可以向用户提供仅为 OpenCode 启用 `elevated` 沙箱的选项。在上述两条 `install` 命令中追加 `--windows-sandbox elevated`。Codex 可能需要管理员批准完成该沙箱的初次设置。以后用 `--windows-sandbox host` 恢复跟随宿主。同一个 Codex home 的新聊天中，审核已安装的 hooks，再验证一次实际派发。
+Windows 11 ARM64 和 Windows Server 2025 x64 均用 `elevated` 沙箱完成了 OpenCode 2.4.2 的实际派发。Windows 11 的 MXC 云机在同版 OpenCode 进入项目目录时返回 `EPERM`。安装器沿用现有沙箱设置。第二条命令在用户确认预览后运行。如果 OpenCode 在 MXC 下启动时报告工作区访问错误，可以向用户提供仅为 OpenCode 启用 `elevated` 沙箱的选项。在上述两条 `install` 命令中追加 `--windows-sandbox elevated`。Codex 可能需要管理员批准完成该沙箱的初次设置。以后用 `--windows-sandbox host` 恢复跟随宿主。同一个 Codex home 的新聊天中，审核已安装的 hooks，再验证一次实际派发。
 
 ## 在 CLI 里准备连接
 
