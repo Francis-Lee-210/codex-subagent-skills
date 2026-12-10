@@ -1,7 +1,7 @@
-name: Cloud acceptance for release v0.2.0
+name: Native Windows OpenCode acceptance
 on:
   push:
-    branches: [verify/v0.2.0-cloud-20261210]
+    branches: [verify/windows-opencode-native]
 permissions:
   contents: read
 
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm, windows-2025, macos-15]
+        os: [windows-11-arm, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -27,32 +27,5 @@ jobs:
       - name: Install the public archive, real Codex and real OpenCode
         id: prepare
         run: python -B .github/scripts/cloud_setup.py prepare
-      - name: Discover just the setup Skill in a fresh Codex host
-        run: python -B .github/scripts/cloud_setup.py host setup
-      - name: Preview and install the companion Skills
-        id: companions
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: python -B .github/scripts/cloud_setup.py companions
-      - name: Discover all three Skills in a fresh Codex host
-        if: ${{ !cancelled() && steps.companions.outcome == 'success' }}
-        run: python -B .github/scripts/cloud_setup.py host companions
-      - name: Apply the four economy native roles
-        id: native
-        if: ${{ !cancelled() && steps.companions.outcome == 'success' }}
-        run: python -B .github/scripts/cloud_setup.py native
-      - name: Check actual role discovery in a fresh Codex host
-        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
-        run: python -B .github/scripts/cloud_setup.py host native
-      - name: Delegate a task to an actual economy role and receive its synthetic result
-        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
-        run: python -B .github/scripts/cloud_setup.py native-dispatch
-      - name: Install external Relay and its command hooks
-        id: relay
-        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
-        run: python -B .github/scripts/cloud_setup.py external
-      - name: Observe hook registration and trust in a fresh host
-        if: ${{ !cancelled() && steps.relay.outcome == 'success' }}
-        run: python -B .github/scripts/cloud_setup.py host relay
-      - name: Dispatch a synthetic task to the real CLI with a loopback test API
-        if: ${{ !cancelled() && steps.relay.outcome == 'success' }}
-        run: python -B .github/scripts/cloud_setup.py dispatch
+      - name: Probe native sandbox capabilities
+        run: python -B .github/scripts/probe_windows.py
