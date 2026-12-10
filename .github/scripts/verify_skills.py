@@ -1,0 +1,81 @@
+"""Exercise the public checkout with temporary homes, without any model calls."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+from zipfile import ZipFile
+
+
+def verify():
+    root = Path(__file__).resolve().parents[2]
+    skills = root / "skills"
+    companions = ("configure-subagents", "manage-external-subagents")
+    expected = {p.relative_to(skills).as_posix(): p for name in companions
+                for p in (skills / name).rglob("*") if p.is_file()}
+    with ZipFile(skills / "setup-subagents/assets/companions.zip") as archive:
+        assert sorted(archive.namelist()) == sorted(expected), "Companion file list differs"
+        for name, path in expected.items():
+            assert archive.read(name) == path.read_bytes(), f"Stale companion file: {name}"
+    for name in ("setup-subagents", *companions):
+        assert (skills / name / "LICENSE").read_bytes() == (root / "LICENSE").read_bytes()
+    print("Bundled companions match the published files.", flush=True)
+
+    with tempfile.TemporaryDirectory(prefix="skill verification ") as directory:
+        home = Path(directory).resolve()
+        config = home / ".codex"
+        dest = home / ".agents/skills"
+        setup = dest / "setup-subagents"
+        shutil.copytree(skills / setup.name, setup)
+        env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "CODEX_HOME": str(config),
+               "PYTHONUTF8": "1"}
+
+        def run(script, *args, check=True):
+            return subprocess.run([sys.executable, "-B", str(script), *args], cwd=home,
+                                  env=env, check=check, text=True, encoding="utf-8", stdout=subprocess.PIPE)
+
+        installer = setup / "scripts/install_companions.py"
+        install = ["--dest", str(dest), *companions]
+        run(installer, *install)
+        assert list(dest.iterdir()) == [setup], "Preview wrote to the Skill directory"
+        run(installer, *install, "--apply")
+        for name, path in expected.items():
+            assert (dest / name).read_bytes() == path.read_bytes(), f"Incomplete installation: {name}"
+
+        native = dest / "configure-subagents"
+        renderer = native / "scripts/render_roles.py"
+        renderer.unlink()
+        entry = native / "SKILL.md"
+        entry.write_bytes(b"Local instructions\n")
+        run(installer, *install)
+        assert not renderer.exists(), "Repair preview wrote a file"
+        run(installer, *install, "--apply")
+        assert entry.read_bytes() == b"Local instructions\n", "Repair overwrote an existing file"
+        assert renderer.read_bytes() == (skills / "configure-subagents/scripts/render_roles.py").read_bytes()
+        print("Setup-only install, read-only preview and missing-file repair passed.", flush=True)
+
+        roles = tomllib.loads((native / "assets/native-roles.toml").read_text(encoding="utf-8"))
+        profiles = tomllib.loads((native / "assets/profiles.toml").read_text(encoding="utf-8"))
+        for profile in ("economy", "capability"):
+            output = json.loads(run(renderer, "--profile", profile).stdout)
+            assert output["native_roles"].keys() == roles.keys()
+            for name, role in output["native_roles"].items():
+                assert tomllib.loads(role) == {"name": name, **profiles[profile][name], **roles[name]}
+            assert output["relay_defaults"] == profiles[profile]["relay"]
+        print("Both native role presets passed.", flush=True)
+
+        if sys.platform == "darwin":
+            manager = dest / "manage-external-subagents/scripts/manage_relays.py"
+            env.update(EXTERNAL_SUBAGENT_OPENCODE_BIN=sys.executable, EXTERNAL_SUBAGENT_CODEX_BIN=sys.executable)
+            run(manager, "install", "opencode", "--apply")
+            run(manager, "doctor", "opencode")
+            (config / "hooks.json").unlink()
+            assert run(manager, "doctor", "opencode", check=False).returncode != 0, "Missing hooks went undetected"
+            print("macOS offline Relay diagnosis passed.")
+
+
+if __name__ == "__main__":
+    verify()

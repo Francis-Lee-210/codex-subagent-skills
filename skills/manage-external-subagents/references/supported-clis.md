@@ -74,13 +74,16 @@ python3.13 -B "$relay_manager" install agy --agy-keychain-service my-agy-gemini
 
 ```sh
 python3.13 -B "$relay_manager" status
+python3.13 -B "$relay_manager" doctor opencode
 python3.13 -B "$relay_manager" install claude --connection direct
 python3.13 -B "$relay_manager" install opencode --connection free
 python3.13 -B "$relay_manager" install agy
 python3.13 -B "$relay_manager" remove opencode
 ```
 
-选择符合用户意图的命令。命令默认预览，追加 `--apply` 会写入文件。`install` 也用于更新已有连接。初始化时可用 `--relay-model MODEL_ID --relay-effort LEVEL` 应用已选的 Codex 分工。重复安装会沿用现有 Relay 模型与思考强度，除非这次显式修改这些字段。CLI 发现使用当前 `PATH`，也可以用 `EXTERNAL_SUBAGENT_CLAUDE_BIN`、`EXTERNAL_SUBAGENT_OPENCODE_BIN`、`EXTERNAL_SUBAGENT_AGY_BIN`、`EXTERNAL_SUBAGENT_CODEX_BIN` 指定绝对可执行路径。
+`status` 和 `doctor` 都提供 `healthy` 和 `issues`。可用 `doctor <cli>` 检查指定 Relay，或直接用 `doctor` 检查所有受管理的 Relay。角色、绑定的 Python 和 CLI 路径、运行文件及 `hooks.json` 都在本地检查。发现问题或没有可诊断的受管理 Relay 时，`doctor` 返回退出码 1。`status` 仍以退出码 0 返回可读取的清单，包括独立安装的 Relay。另按「从 Codex 验证」确认 hooks 信任、供应商连接及实际推理。
+
+`install` 和 `remove` 默认预览，追加 `--apply` 会写入文件。用 `install` 更新已有连接。初始化时可用 `--relay-model MODEL_ID --relay-effort LEVEL` 应用已选的 Codex 分工。重复安装会沿用现有 Relay 模型与思考强度，除非这次显式修改这些字段。安装时使用当前 `PATH` 查找 CLI，也可以用 `EXTERNAL_SUBAGENT_CLAUDE_BIN`、`EXTERNAL_SUBAGENT_OPENCODE_BIN`、`EXTERNAL_SUBAGENT_AGY_BIN`、`EXTERNAL_SUBAGENT_CODEX_BIN` 指定绝对可执行路径。
 
 安装脚本生成 `$CODEX_HOME/agents/<cli>-relay.toml`，合并 `$CODEX_HOME/hooks.json`，并将运行代码、所选描述和共享状态放在 `$CODEX_HOME/external-subagent/`。更新与移除前先让该接入的运行任务结束。碰到手工安装的旧角色、旧 lifecycle hooks 或改动过的专用角色指令时，先检查冲突的实际文件，再决定保留现有安装还是迁移。移除释放相应角色与 hook 注册，用户仍可读取原有会话和记录。
 

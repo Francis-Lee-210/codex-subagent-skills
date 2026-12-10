@@ -1,6 +1,6 @@
 ---
 name: configure-subagents
-description: 查看和调整 Codex subagent 的职责、模型、思考强度与任务分配规则。适用于单个角色修改、省额度或能力优先预设切换，以及按模型能力配置 Computer Use 或 Codex 侧 Relay。
+description: Configure Codex subagent roles, models, reasoning effort and task routing. 查看或调整内部角色、Computer Use 和 Codex 侧 Relay，切换省额度或能力优先预设。
 ---
 
 # 配置 Codex subagent
@@ -17,6 +17,8 @@ description: 查看和调整 Codex subagent 的职责、模型、思考强度与
 ## 推荐时解释模型为什么适合任务
 
 需要选模型或预设时，读 [模型特点与预设](references/model-profiles.md)。先看任务需要什么能力与工具，再看不确定性、错误代价、执行频率和额度偏好。一项典型建议应说明任务、角色、模型、思考强度和选择理由。用户的明确选择优先。
+
+For an English-language setup, use the [English model and preset guide](references/model-profiles.en.md) to explain the proposed roles in the user's language.
 
 把 Computer Use 作为工具需求单列。处理界面、浏览器或截图的角色须实际能使用所需 Codex 工具。只需看截图时可用支持视觉的角色，实际点击、输入或滚动时检查工具权限。把较轻量的推理设置用于熟悉、易核对的步骤，复杂任务再提高。套餐提示用于推荐起点，用户可自由切换预设或单独调整任一角色。
 

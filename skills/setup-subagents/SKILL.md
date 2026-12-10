@@ -1,6 +1,9 @@
 ---
 name: setup-subagents
-description: 首次配置 Codex 内部助手和可选外部 CLI，按模型特点及额度偏好推荐任务分工。在用户同意后安装缺少的配套 Skill，也适用于补齐已有配置。
+description: >-
+  Set up Codex subagents, choose model and effort presets, connect an optional external CLI,
+  or install and repair companion skills with approval.
+  初始化 Codex 子代理，按任务和额度选择模型与思考强度，按需接入外部 CLI，或在用户同意后安装和修复配套 Skill。
 ---
 
 # 初始化 Codex Subagents
@@ -13,13 +16,15 @@ description: 首次配置 Codex 内部助手和可选外部 CLI，按模型特�
 
 用两三句话介绍：Codex 可以用不同的内部模型处理简单任务、工程开发、界面操作和难题。也可以把任务交给本机的外部 CLI，在 Codex 里跟进和接收结果。用户可以选择整套推荐、仅内部分工、仅外部接入，或先了解建议。先回应已经表达的选择，避免让用户重复回答。
 
+需要展示效果时，用用户熟悉的任务举例，说明主 Codex 如何分配可独立并行的工作、让合适的角色执行并汇总验证。说明节省推理用量或时间取决于任务，委派本身也消耗上下文和时间。
+
 ### 配套 Skill 检查与安装
 
-查看当前 Codex 可用的 Skill 和实际路径，包括当前项目与个人范围。`configure-subagents` 负责内部角色和套餐预设，`manage-external-subagents` 负责外部 CLI 接入。沿用当前已启用的版本及其资源路径。发现同名目录但入口缺失或被禁用时，说明实际情况，保留用户的文件和启用设置。
+查看当前 Codex 可用的 Skill 和实际路径，包括当前项目与个人范围。`configure-subagents` 负责内部角色和套餐预设，`manage-external-subagents` 负责外部 CLI 接入。沿用当前已启用的版本及其资源路径。对于本分发包的配套 Skill，即使 `SKILL.md` 已存在，也要预览本次需要的 Skill 所缺文件。直接检查实际使用的目录，保留禁用设置和自定义文件。
 
-需要配置且有缺项时，告诉用户缺哪几个、各做什么、本次需要哪一个，以及准备安装的目录。让用户选择安装全部缺项、只安装指定项或跳过。只问建议时直接说明分工。**等用户明确同意安装后才写入。** “按推荐配置”只确定配置方案。如果用户已明确授权安装这些缺项和作用范围，直接沿用该许可。用户拒绝或暂时跳过时，继续能完成的部分。
+需要配置且有缺项时，告诉用户缺哪些 Skill 或文件、各做什么，以及准备写入的目录。让用户选择安装或修复指定项，也可以跳过。只问建议时直接说明分工。**等用户明确同意安装或修复后才写入。** “按推荐配置”只确定配置方案。如果用户已明确授权所列缺项和作用范围，直接沿用该许可。用户拒绝或暂时跳过时，继续能完成的部分。
 
-使用当前主 Skill 自带的 `assets/companions.zip`。默认装到主 Skill 所在的个人或项目 Skill 目录；主 Skill 来自只读插件或临时位置时，与用户确定目标作用域。用 [安装脚本](scripts/install_companions.py) 预览，例如在主 Skill 目录运行 `python3 scripts/install_companions.py --dest "<目标 Skill 目录>" configure-subagents`。Windows 可用 `py -3`。得到许可后，只对获准的名称追加 `--apply`，可一次传入两个名称。如果没有 Python，可以用系统解压工具在临时目录展开内附 ZIP，再将获准且目标尚不存在的完整文件夹移入目标目录。
+使用当前主 Skill 自带的 `assets/companions.zip`。全新安装默认使用主 Skill 所在的个人或项目 Skill 目录，修复则使用现有配套 Skill 的父目录。如果主 Skill 来自只读插件或临时位置，与用户确定目标作用域。在主 Skill 目录运行 `python3 scripts/install_companions.py --dest "<目标 Skill 目录>" configure-subagents` 预览。Windows 可用 `py -3`。得到许可后，只对获准的名称追加 `--apply`，可一次传入两个名称。脚本只补缺少的文件，遇到符号链接或文件类型冲突会给出路径。如果没有 Python，可以在临时目录解压内附 ZIP，再将获准且目标尚不存在的文件复制到对应路径。[安装脚本](scripts/install_companions.py)
 
 安装后回读目标的 `SKILL.md`，按实际路径继续本次配置。若菜单尚未发现新入口，提醒用户刷新或新开聊天。若拿到的主 Skill 缺少内附 ZIP，从本项目正式分发包取用对应的完整文件夹；来源未知时请用户提供原包。
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview or apply known Relay bindings in a local Codex home."""
+"""Inspect, preview or apply Relay bindings in a local Codex home."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -14,10 +14,12 @@ import tomllib
 
 BACKENDS = {"claude": "direct", "opencode": "configured", "agy": "configured"}
 NATIVE_FIELDS = ("model", "model_provider", "model_reasoning_effort")
+SHARED_WORKER_MODULES = ("runtime_paths", "codex_lifecycle", "model_selection", "worker_runtime")
 RUNTIME_MODULES = (
-    "render_dev_config", "runtime_paths", "codex_lifecycle", "model_selection", "worker_runtime",
+    "render_dev_config", *SHARED_WORKER_MODULES,
     "claude_connection", "claude_worker", "opencode_connection", "opencode_worker", "agy_connection", "agy_worker",
 )
+LIFECYCLE_EVENTS = ("UserPromptSubmit", "SubagentStart", "Interrupt", "Stop", "SubagentStop")
 MODEL_DEFAULTS = b'[claude-code]\n\n[opencode]\n\n[agy]\nmodel = "gemini-4-hydrogen"\n'
 
 
@@ -56,6 +58,103 @@ def has_lifecycle_command(events):
     return False
 
 
+def lifecycle_registered(groups, cli, expected_command):
+    for group in groups:
+        if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+            continue
+        matcher = group.get("matcher")
+        if cli is not None:
+            if (not isinstance(matcher, str) or not matcher.startswith("^(")
+                    or not matcher.endswith(")$") or f"{cli}-relay" not in matcher[2:-2].split("|")):
+                continue
+        elif matcher is not None:
+            continue
+        for hook in group["hooks"]:
+            if (not isinstance(hook, dict) or hook.get("type") != "command"
+                    or not isinstance(hook.get("command"), str)):
+                continue
+            try:
+                command = shlex.split(hook["command"])
+            except ValueError:
+                continue
+            if command[1:] == expected_command:
+                python = Path(command[0])
+                if python.is_absolute() and python.is_file() and os.access(python, os.X_OK):
+                    return True
+    return False
+
+
+def inspect_relay(cli, entry, role_path, target, state, hooks_path, hooks, hooks_issue):
+    issues = []
+    role_present = role_path.is_file()
+    try:
+        contents = read_file(role_path)
+        role = parse(contents, role_path) if contents is not None else None
+    except (OSError, ValueError) as error:
+        issues.append(str(error))
+    else:
+        if role is None:
+            issues.append(f"Missing Relay role: {role_path}")
+        else:
+            instructions = role.get("developer_instructions")
+            if not isinstance(instructions, str) or role.get("name") != f"{cli}-relay":
+                issues.append(f"Invalid rendered Relay role: {role_path}")
+            else:
+                if role_fingerprint(role) != entry["fingerprint"]:
+                    issues.append(f"Managed Relay role has local edits: {role_path}")
+                bindings = {
+                    "worker_python": "worker Python",
+                    "export EXTERNAL_SUBAGENT_CODEX_BIN": "Codex CLI",
+                    f"export EXTERNAL_SUBAGENT_{cli.upper()}_BIN": f"{cli} CLI",
+                    "worker_script": "worker script",
+                    "worker_state": "worker state directory",
+                }
+                assignments = {}
+                for line in instructions.splitlines():
+                    key, separator, value = line.partition("=")
+                    if separator and key in bindings:
+                        assignments[key] = value
+                for key, label in bindings.items():
+                    try:
+                        words = shlex.split(assignments.get(key, ""))
+                    except ValueError:
+                        words = []
+                    if len(words) != 1 or not Path(words[0]).is_absolute():
+                        issues.append(f"Missing or invalid {label} binding in {role_path}")
+                        continue
+                    bound = Path(words[0])
+                    if key == "worker_script":
+                        if bound != target / "agents/bin" / f"{cli}_worker.py":
+                            issues.append(f"Worker script binding points outside this installation: {role_path}")
+                    elif key == "worker_state":
+                        if bound != state:
+                            issues.append(f"Worker state binding does not match {state}: {role_path}")
+                    elif not bound.is_file() or not os.access(bound, os.X_OK):
+                        issues.append(f"{label} is missing or not executable: {bound}")
+
+    required_files = [target / "agents" / f"{cli}-worker.md"]
+    required_files.extend(target / "agents/bin" / f"{module}.py"
+                          for module in (*SHARED_WORKER_MODULES, f"{cli}_worker", f"{cli}_connection"))
+    for path in required_files:
+        if not path.is_file() or not os.access(path, os.R_OK):
+            issues.append(f"Missing or unreadable Relay file: {path}")
+
+    if hooks_issue is not None:
+        issues.append(hooks_issue)
+    else:
+        lifecycle = target / "agents/bin/codex_lifecycle.py"
+        command = ["-B", str(lifecycle), "--hook", "--state-dir", str(state)]
+        for event in LIFECYCLE_EVENTS:
+            role = cli if event in ("SubagentStart", "SubagentStop") else None
+            if not lifecycle_registered(hooks.get(event, []), role, command):
+                issues.append(f"{event} lacks a matching executable lifecycle hook in {hooks_path}")
+    result = {"connection": entry["connection"], "role_present": role_present,
+              "healthy": not issues, "issues": issues}
+    if "keychain_service" in entry:
+        result["keychain_service"] = entry["keychain_service"]
+    return result
+
+
 def write_file(path, contents):
     if contents is None:
         path.unlink(missing_ok=True)
@@ -89,17 +188,42 @@ def manage(args):
     manifest = parse(manifest_raw, manifest_path) if manifest_raw is not None else {"roles": {}, "hooks": {}}
     if (not isinstance(manifest, dict) or set(manifest) != {"roles", "hooks"}
             or not isinstance(manifest["roles"], dict) or not isinstance(manifest["hooks"], dict)
-            or manifest["roles"].keys() - BACKENDS.keys()):
+            or manifest["roles"].keys() - BACKENDS.keys()
+            or any(not isinstance(groups, list) for groups in manifest["hooks"].values())):
         raise ValueError(f"Unrecognized Relay ownership record in {manifest_path}")
     roles = manifest["roles"]
+    for entry in roles.values():
+        if (not isinstance(entry, dict) or not isinstance(entry.get("connection"), str)
+                or not isinstance(entry.get("fingerprint"), str)
+                or ("keychain_service" in entry and not isinstance(entry["keychain_service"], str))):
+            raise ValueError(f"Invalid role entry in {manifest_path}")
     paths = {cli: home / "agents" / f"{cli}-relay.toml" for cli in BACKENDS}
-    if args.action == "status":
-        managed = {}
-        for cli, entry in roles.items():
-            managed[cli] = {"connection": entry["connection"], "role_present": paths[cli].is_file()}
-            if "keychain_service" in entry:
-                managed[cli]["keychain_service"] = entry["keychain_service"]
-        return {**reported, "managed": managed,
+    if args.action in ("status", "doctor"):
+        selected = args.cli if args.action == "doctor" else None
+        selected_roles = {cli: entry for cli, entry in roles.items() if selected is None or selected == cli}
+        issues = []
+        if args.action == "doctor" and not selected_roles:
+            if selected:
+                issues.append(f"Relay is not managed by this installation: {selected}")
+            else:
+                issues.append(f"No managed Relays under {home}. Run status to see unmanaged roles or preview install <cli>.")
+        hooks, hooks_issue = {}, None
+        if selected_roles:
+            try:
+                contents = read_file(hooks_path)
+                if contents is None:
+                    hooks_issue = f"Missing lifecycle hook configuration: {hooks_path}"
+                else:
+                    document = parse(contents, hooks_path)
+                    hooks = document.get("hooks") if isinstance(document, dict) else None
+                    if not isinstance(hooks, dict) or any(not isinstance(groups, list) for groups in hooks.values()):
+                        hooks_issue = f"Invalid lifecycle hook configuration: {hooks_path}"
+            except (OSError, ValueError) as error:
+                hooks_issue = str(error)
+        managed = {cli: inspect_relay(cli, entry, paths[cli], target, state, hooks_path, hooks, hooks_issue)
+                   for cli, entry in selected_roles.items()}
+        return {**reported, "managed": managed, "issues": issues,
+                "healthy": not issues and all(entry["healthy"] for entry in managed.values()),
                 "unmanaged": [cli for cli, path in paths.items() if cli not in roles and path.exists()]}
 
     cli, action = args.cli, args.action
@@ -242,7 +366,7 @@ def manage(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "install", "remove"))
+    parser.add_argument("action", choices=("status", "doctor", "install", "remove"))
     parser.add_argument("cli", nargs="?", choices=BACKENDS)
     parser.add_argument("--codex-home", type=Path, default=Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
     parser.add_argument("--connection", choices=("direct", "cc-switch", "configured", "free", "keychain"))
@@ -251,8 +375,10 @@ def main():
     parser.add_argument("--relay-effort", choices=("none", "low", "medium", "high", "xhigh", "max", "ultra"))
     parser.add_argument("--apply", action="store_true", help="Write changes. Omit to preview")
     args = parser.parse_args()
-    if (args.action == "status") == bool(args.cli):
-        parser.error("Provide a CLI name only for install or remove")
+    if args.action == "status" and args.cli:
+        parser.error("Use doctor to inspect a single CLI")
+    if args.action in ("install", "remove") and not args.cli:
+        parser.error("Provide a CLI name for install or remove")
     if args.action != "install" and any((args.connection, args.relay_model, args.relay_effort)):
         parser.error("Connection and transport model options apply only when installing")
     if args.agy_keychain_service is not None:
@@ -263,7 +389,10 @@ def main():
     if args.relay_model is not None and (not args.relay_model.strip() or any(ord(char) < 32 for char in args.relay_model)):
         parser.error("Relay model ID must be nonempty and contain no control characters")
     try:
-        print(json.dumps(manage(args), ensure_ascii=False, indent=2))
+        result = manage(args)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        if args.action == "doctor" and not result["healthy"]:
+            raise SystemExit(1)
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

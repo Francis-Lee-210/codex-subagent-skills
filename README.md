@@ -4,25 +4,52 @@
 
 Give quick checks, browser work, and difficult debugging their own Codex subagents. Choose a model and reasoning level for each role, then let Codex route work by task. On macOS, you can also delegate to Claude Code, OpenCode, or Antigravity and follow the work from Codex.
 
-```text
-$setup-subagents Set up this project with the economy preset. Use a Computer Use role for browser work. Show me the proposed roles before changing anything.
+## What it looks like
+
+Say a form submits correctly on desktop and fails on mobile. The main Codex chat acts as the orchestrator. It keeps the task and acceptance criteria, sends independent checks to the roles best suited to them, and uses their evidence to scope the fix.
+
+```mermaid
+flowchart TD
+    A["Main Codex chat<br/>Scope the mobile form bug"]
+    A --> B["Luna<br/>Find the failing test and relevant logs"]
+    A --> C["Terra with Computer Use<br/>Reproduce in the browser"]
+    B --> D["Main Codex chat<br/>Compare the evidence"]
+    C --> D
+    D --> E["Sol<br/>Implement and test the fix"]
+    E --> F["Main Codex chat<br/>Verify the fix and report the result"]
 ```
+
+The final report brings the reproduction steps, the code change, and the tests run into one place. If the cause spans several modules, the main chat can bring in a specialist. On macOS it can also send a self-contained check to an installed Relay using a provider you authorize and review the findings when they return.
+
+Running routine checks on a lighter model or at lower reasoning effort can reduce quota consumption. Luna can return the failing assertion and its file and line, so later rounds in the main chat carry only the relevant evidence. Parallel checks can shorten elapsed time. Each handoff adds context and coordination work, so total token use, cost, and time depend on how the task is split. [Codex subagent guidance](https://developers.openai.com/codex/subagents)
 
 ## Quick start
 
-Paste this into Codex to install the setup skill:
+The setup skill offers to install or complete any companion skills from its bundled archive after you approve. Role presets and Relay management scripts use Python 3.11 or later.
+
+Repair fills missing files only. When upgrading, compare each installed Skill folder with the new release and merge the changes you want. Preserve your customized roles and settings.
+
+### Personal installation from Codex
+
+If `$skill-installer` is available, paste the following into Codex. This installs `setup-subagents` in your personal Codex skills directory.
 
 ```text
 $skill-installer Install setup-subagents from https://github.com/Francis-Lee-210/codex-subagent-skills/tree/main/skills/setup-subagents
 ```
 
-Open a new chat and try the `$setup-subagents` prompt above. To install by hand:
+Once the installer confirms success, open a new Codex chat in your project and try this prompt.
 
-1. Download and extract the [latest skill bundle](https://github.com/Francis-Lee-210/codex-subagent-skills/releases/latest/download/codex-subagent-skills.zip), or select **Code → Download ZIP**.
-2. Copy the entire `skills/setup-subagents/` folder into your project's `.agents/skills/` directory. For a personal installation, put it in `~/.agents/skills/` or, on native Windows, `%USERPROFILE%\.agents\skills\`.
-3. Open Codex in that project and type `$setup-subagents`. Ask for recommendations, configure native roles, or add an external CLI on macOS. The setup skill offers to install missing companion skills from its bundled archive after you approve.
+```text
+$setup-subagents Set up this project with the economy preset. Use a Computer Use role for browser work. Show me the proposed roles before changing anything.
+```
 
-Copy all three folders under `skills/` if you want every entry point available immediately. Start a new Codex chat if the skills menu needs to refresh.
+### Manual installation
+
+1. Download and extract [`codex-subagent-skills.zip`](https://github.com/Francis-Lee-210/codex-subagent-skills/releases/latest/download/codex-subagent-skills.zip).
+2. Copy the entire `skills/setup-subagents/` folder into your project's `.agents/skills/` directory for project-only access. For personal access across projects, use `~/.agents/skills/` or `%USERPROFILE%\.agents\skills\` on native Windows.
+3. Open Codex in your project and try the `$setup-subagents` prompt above.
+
+Copy all three folders under `skills/` if you want every entry point available immediately. Restart Codex if the skills menu has yet to refresh. [Codex skill locations](https://developers.openai.com/codex/skills)
 
 ## Three skills
 
@@ -30,9 +57,9 @@ Copy all three folders under `skills/` if you want every entry point available i
 | --- | --- |
 | [`$setup-subagents`](skills/setup-subagents/SKILL.md) | Recommends a split by task, available models, tool access, and how you want to use your quota. Configure at project or personal scope. |
 | [`$configure-subagents`](skills/configure-subagents/SKILL.md) | Change roles, models, reasoning levels, or routing rules. Start with the economy or capability preset and adjust individual roles. |
-| [`$manage-external-subagents`](skills/manage-external-subagents/SKILL.md) | On macOS, connect an external CLI, inspect which provider and model it will use, or update an existing relay. |
+| [`$manage-external-subagents`](skills/manage-external-subagents/SKILL.md) | On macOS, connect an external CLI, check the local installation, or update an existing relay. |
 
-Model availability and reasoning levels depend on your Codex account and workspace. Browser and desktop actions also require a role with Computer Use access. [Role presets](skills/configure-subagents/references/model-profiles.md)
+Model availability and reasoning levels depend on your Codex account and workspace. Browser and desktop actions also require a role with Computer Use access. [Role presets](skills/configure-subagents/references/model-profiles.en.md)
 
 ## Example prompts
 
@@ -48,4 +75,8 @@ $manage-external-subagents Connect my existing OpenCode configuration and verify
 | Configure native Codex roles | macOS and native Windows. The Windows setup path is documented, with testing on a Windows machine still pending. |
 | Run the bundled external relays | macOS. Requires local Codex CLI, Python 3.11+, and the selected external CLI. |
 
-The relay uses the external CLI and the provider you select. Supported paths include Claude Code with a compatible API such as DeepSeek, OpenCode with a supported API configuration or an available built-in free DeepSeek model, and Antigravity with the Gemini API. Configure the provider credentials locally. External API usage follows the selected provider's terms. [External CLI setup](skills/manage-external-subagents/references/supported-clis.md)
+The relay uses the external CLI and the provider you select. Supported paths include Claude Code with a compatible API such as DeepSeek, OpenCode with a supported API configuration or an available built-in free DeepSeek model, and Antigravity with the Gemini API. Configure the provider credentials locally. External API usage follows the selected provider's terms. [External CLI setup](skills/manage-external-subagents/references/supported-clis.en.md)
+
+## License
+
+[MIT License](LICENSE)
