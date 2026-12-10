@@ -56,6 +56,9 @@ jobs:
       - name: Observe hook registration and trust in a fresh host
         if: ${{ !cancelled() && steps.relay.outcome == 'success' }}
         run: python -B .github/scripts/cloud_setup.py host relay
+      - name: Receive real root and subagent hook events in Codex
+        if: ${{ !cancelled() && steps.relay.outcome == 'success' }}
+        run: python -B .github/scripts/cloud_setup.py hook-dispatch
       - name: Dispatch a synthetic task to the real CLI with a loopback test API
         if: ${{ !cancelled() && steps.relay.outcome == 'success' }}
         run: python -B .github/scripts/cloud_setup.py dispatch

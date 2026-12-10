@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 from pathlib import Path
 from queue import Queue
 import tomllib
@@ -70,6 +71,13 @@ class DispatchResponse(cloud_host.LocalResponse):
         if model != PARENT_MODEL:
             if ASSIGNMENT not in json.dumps(request.get("input", [])):
                 raise RuntimeError("Unexpected prompt on the child request")
+            if self.require_real_scopes:
+                context = json.dumps(request["input"])
+                owner = re.search(r"RELAY_LIFECYCLE_OWNER_SCOPE=([a-f0-9-]{36})", context)
+                relay = re.search(r"RELAY_LIFECYCLE_RELAY_SCOPE=([a-f0-9-]{36})", context)
+                if not owner or not relay:
+                    raise RuntimeError("The actual host did not bind this subagent to two lifecycle scopes")
+                print("Real SubagentStart delivered parent and child lifecycle scope IDs.", flush=True)
             self.server.child = request
             self.respond(model, finish(RETURN_MARKER))
             return
@@ -114,6 +122,7 @@ if __name__ == "__main__":
     parser.add_argument("--role", default="luna-worker")
     args = parser.parse_args()
     DispatchResponse.probe_role = args.role
+    DispatchResponse.require_real_scopes = args.role == "opencode-relay"
     definitions = (args.project / ".codex" / "agents", args.codex_home / "agents")
     role_path = next((p / f"{args.role}.toml" for p in definitions if (p / f"{args.role}.toml").is_file()), None)
     if role_path is None:

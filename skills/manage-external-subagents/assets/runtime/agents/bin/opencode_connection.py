@@ -406,11 +406,13 @@ class OpenCodeConnection:
         # Windows selectors only accept sockets. A single bounded pipe read lets
         # the owner keep polling lifecycle cancellation on either platform.
         readiness = queue.Queue(maxsize=1)
+
         def read_ready_line():
             try:
                 readiness.put(self.proc.stdout.readline(65537))
             except (ValueError, OSError):
                 readiness.put(b"")
+
         threading.Thread(target=read_ready_line, daemon=True).start()
         while time.monotonic() < self.deadline:
             reason = self._stop_requested() if self._stop_requested else None
@@ -627,9 +629,13 @@ class OpenCodeConnection:
     def _check_session(self, session, directory=None, expected_id=None, check_model=True):
         if (not isinstance(session, dict) or not isinstance(session.get("id"), str)
                 or (expected_id is not None and session["id"] != expected_id)
-                or (check_model and not _same_model(session.get("model"), self.model_ref))
-                or (directory is not None and session.get("location", {}).get("directory") != directory)):
+                or (check_model and not _same_model(session.get("model"), self.model_ref))):
             raise ValueError("OpenCode session identity, project or selected model does not match")
+        if directory is not None:
+            location = session.get("location", {})
+            actual = location.get("directory") if isinstance(location, dict) else None
+            if not isinstance(actual, str) or Path(actual) != Path(directory):
+                raise ValueError("OpenCode session identity, project or selected model does not match")
         return session
 
     def prompt(self, session_id, text, delivery="steer", resume=True):

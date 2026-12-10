@@ -311,9 +311,11 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
             nonlocal tracker
             tracker = runtime.track_process(proc, on_change=journal.record_processes)
 
-        wrapper = (lambda command: sandbox_command(command, cwd, state_dir, runtime_dir, data_dir,
-                                                    sandbox, sandbox_launcher, token_path=ownership.token_path)
-                   ) if sandbox_launcher else None
+        def wrap_command(command):
+            return sandbox_command(command, cwd, state_dir, runtime_dir, data_dir, sandbox,
+                                   sandbox_launcher, token_path=ownership.token_path)
+
+        wrapper = wrap_command if sandbox_launcher else None
         client.start(command_wrapper=wrapper, on_spawn=on_spawn, stop_requested=controller.check_stop)
         if controller.check_stop():
             raise ValueError(controller.stop_reason)

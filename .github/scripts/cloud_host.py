@@ -139,7 +139,7 @@ def verify(binary, codex_home, project, stage):
                     }
                     if not roles:
                         raise RuntimeError("Expected rendered native agent definitions in Codex home or project")
-                    thread = message("thread/start", {"cwd": str(project), "ephemeral": True, "model": "gpt-5.4",
+                    thread = message("thread/start", {"cwd": str(project), "ephemeral": not getattr(LocalResponse,"require_real_scopes",False), "model": "gpt-5.4",
                                                      "approvalPolicy": "never", "sandbox": "read-only"})
                     message("turn/start", {"threadId": thread["thread"]["id"],
                                            "input": [{"type": "text", "text": "Synthetic host configuration check."}]})
@@ -162,6 +162,15 @@ def verify(binary, codex_home, project, stage):
                     }
                     assert PUBLISHED_HOOKS <= hooks.keys(), hooks_listing
                     print("Codex discovered Relay hooks and their trust state:", json.dumps(hooks), flush=True)
+                    # Only the five exact hook definitions installed in this disposable runner home.
+                    # This is a fixture approval for a subsequent host; the installer only writes definitions.
+                    items = [h for h in hooks_listing["hooks"] if Path(h["sourcePath"]) == codex_home / "hooks.json"]
+                    assert len(items) == len(PUBLISHED_HOOKS) and all(h["trustStatus"] == "untrusted" for h in items)
+                    assert not (codex_home/"auth.json").exists()
+                    with (codex_home/"config.toml").open("a", encoding="utf-8") as config:
+                        for item in items:
+                            config.write("\n[hooks.state." + json.dumps(item["key"]) + "]\ntrusted_hash = " +
+                                         json.dumps(item["currentHash"]) + "\n")
             except (AssertionError, RuntimeError, OSError):
                 log.seek(0)
                 print("Codex probe stderr:", log.read()[-3500:], flush=True)

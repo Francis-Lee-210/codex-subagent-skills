@@ -170,10 +170,11 @@ if __name__ == "__main__":
         tests = Path(__file__).with_name("runtime_tests").resolve()
         if tests.exists():
             run(sys.executable, "-B", "-m", "unittest", "discover", "-s", tests, "-v")
-    elif action == "native-dispatch":
+    elif action in ("native-dispatch", "hook-dispatch"):
         binary = json.loads(BIN_FILE.read_text())["codex"]
         subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("role_dispatch_probe.py").resolve()),
-                        binary, str(CODEX_HOME), str(PROJECT)], cwd=PROJECT, check=True, timeout=125)
+                        binary, str(CODEX_HOME), str(PROJECT), "--role",
+                        "opencode-relay" if action == "hook-dispatch" else "luna-worker"], cwd=PROJECT, check=True, timeout=125)
     elif action == "dispatch":
         bins = json.loads(BIN_FILE.read_text())
         run(sys.executable, "-B", Path(__file__).with_name("cloud_relay.py"), "--codex-home", CODEX_HOME,

@@ -147,6 +147,15 @@ def verify(codex_home, project, opencode, codex):
                 events = [json.loads(line) for line in output.splitlines()]
                 progress = next((event for event in events if event.get('status') == 'connection_verified'), {})
                 if not progress or not provider.request_started.is_set():
+                    if sys.platform == "win32":
+                        dirs = [*Path(tempfile.gettempdir()).glob("opencode-worker-runtime-*"), state / "opencode"]
+                        for folder in dirs:
+                            if folder.exists():
+                                for log in folder.rglob("*.log"):
+                                    for line in log.read_text(errors="replace").splitlines()[-60:]:
+                                        if re.search(r"error|denied|unsupported|fail|unavailable|cannot|not found", line, re.I):
+                                            line = re.sub(r"[A-Za-z0-9_-]{32,}", "[filtered]", line)
+                                            print("Synthetic OpenCode diagnostic", log.name, line[:2000], flush=True)
                     raise RuntimeError(f'OpenCode did not reach the local fixture: {output} {err}')
                 assert progress.get('provider_id') == 'fixture' and progress.get('requested_model') == 'fixture/' + MODEL
                 final = events[-1]
