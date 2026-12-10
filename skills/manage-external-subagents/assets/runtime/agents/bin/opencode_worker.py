@@ -42,11 +42,15 @@ def sandbox_command(command, cwd, state_dir, runtime_dir, data_dir, mode, launch
             "-c", "permissions.opencode_worker.filesystem=" + values,
             "-c", "permissions.opencode_worker.network.enabled=true"]
     if os.name == "nt":
+        if Path(args[0]).suffix.lower() != ".exe":
+            raise ValueError("Select a native codex.exe using EXTERNAL_SUBAGENT_CODEX_BIN")
         if token_path is None or not token_path.is_file():
             raise ValueError("A live private control token is required for the Windows sandbox check")
+        # The elevated sandbox cannot read scripts in the user's Codex home.
+        # Pass only this installed, credential-free launcher source to Python.
+        entry = Path(__file__).with_name("windows_opencode_entry.py").read_text(encoding="utf-8")
         args += ["--include-managed-config", "-c", "permissions.opencode_worker.network.allow_local_binding=true",
-                 "--", sys.executable, "-I", "-B", str(Path(__file__).with_name("windows_opencode_entry.py")),
-                 str(token_path)]
+                 "--", sys.executable, "-I", "-B", "-c", entry, str(token_path)]
     return [*args, *command]
 
 
@@ -392,6 +396,8 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
                         client.interrupt(controller.native_id)
                 except Exception:
                     pass  # Confirmed OS tree termination remains authoritative.
+                if os.name == "nt":
+                    actions.append(("OpenCode stdio server", client.close_stdio_server))
                 actions.append(("process tree", lambda: runtime.stop_group(client.proc, tracker)))
             if tracker is not None:
                 actions.append(("process tracker", tracker.close))

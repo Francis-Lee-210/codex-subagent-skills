@@ -148,6 +148,11 @@ def verify(codex_home, project, opencode, codex):
                 progress = next((event for event in events if event.get('status') == 'connection_verified'), {})
                 if not progress or not provider.request_started.is_set():
                     if sys.platform == "win32":
+                        capture = Path(os.environ["RUNNER_TEMP"]) / "cloud-skill-acceptance/synthetic-server.log"
+                        if capture.exists():
+                            for line in capture.read_text(errors="replace").splitlines()[-100:]:
+                                line = re.sub(r"[A-Za-z0-9_-]{32,}", "[filtered]", line)
+                                print("OpenCode synthetic investigation", line[:2200], flush=True)
                         dirs = [*Path(tempfile.gettempdir()).glob("opencode-worker-runtime-*"), state / "opencode"]
                         for folder in dirs:
                             if folder.exists():

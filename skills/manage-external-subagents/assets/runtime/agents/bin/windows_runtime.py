@@ -5,6 +5,7 @@ from functools import lru_cache
 import msvcrt
 import os
 import stat
+import shutil
 import subprocess
 import time
 
@@ -91,7 +92,7 @@ def private_attributes():
     return SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
 
 
-def check_private_handle(handle):
+def check_private_handle(handle, *, after_sandbox=False):
     """Validate the opened object itself, including its owner, reparse bit and DACL."""
     attributes = (w.DWORD * 2)()
     checked(get_file_info(handle, 9, attributes, ctypes.sizeof(attributes)))  # FileAttributeTagInfo
@@ -106,6 +107,10 @@ def check_private_handle(handle):
         user, default_owner = token_sids()
         if not owner or sid_text(owner) not in (user, default_owner) or not acl:
             raise ValueError("private state requires the current owner and a restricted DACL")
+        if after_sandbox:
+            # The sandbox may have granted its own account access to its temporary
+            # runtime. Its parent identity and marker are matched before removal.
+            return
         allowed = {user, "S-1-5-18", "S-1-5-32-544", "S-1-3-4"}  # SYSTEM, admins, owner rights
         for index in range(AclHeader.from_address(acl.value).count):
             ace = P()
@@ -120,21 +125,48 @@ def check_private_handle(handle):
         local_free(descriptor)
 
 
-def directory(path, create=False):
-    if create:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if not mkdir(str(path), ctypes.byref(private_attributes())) and ctypes.get_last_error() != 183:
-            raise ctypes.WinError(ctypes.get_last_error())
+def owned_path(path, *, after_sandbox=False):
     # READ_CONTROL | FILE_READ_ATTRIBUTES, share read/write/delete. Open the reparse point itself.
     handle = create_file(str(path), 0x20080, 7, None, 3, 0x02200000, None)
     if handle == INVALID_HANDLE:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
-        check_private_handle(handle)
-        if not path.is_dir():
-            raise ValueError("private state directory expected")
+        check_private_handle(handle, after_sandbox=after_sandbox)
     finally:
         close_handle(handle)
+    return path.lstat()
+
+
+def directory(path, create=False):
+    if create:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not mkdir(str(path), ctypes.byref(private_attributes())) and ctypes.get_last_error() != 183:
+            raise ctypes.WinError(ctypes.get_last_error())
+    if not stat.S_ISDIR(owned_path(path).st_mode):
+        raise ValueError("private state directory expected")
+
+
+def remove_runtime(path):
+    # Bun can leave mapped DLLs and read-only binaries in its own temporary tree.
+    # Only called after the run's process job and recorded directory identity have been checked.
+    def retry_remove(function, name, error):
+        if function not in (os.unlink, os.rmdir) or getattr(error[1], "winerror", None) not in (5, 32):
+            raise error[1]
+        info = os.lstat(name)
+        if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("runtime contains an unsafe entry")
+        if info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY:
+            os.chmod(name, stat.S_IWRITE)
+        deadline = time.monotonic() + 3
+        while True:
+            try:
+                function(name)
+                return
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
+    shutil.rmtree(path, onerror=retry_remove)
 
 
 def open_private_fd(path, flags, mode=0o600):

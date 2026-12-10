@@ -875,11 +875,10 @@ def _matches_handle(path, identity, kind="file"):
     return True
 
 
-def _runtime_record(runtime, snapshot, *, allow_legacy=False, backend="claude-code"):
+def _runtime_record(runtime, snapshot, *, allow_legacy=False, after_sandbox=False, backend="claude-code"):
     if runtime is None:
         return None
     runtime, snapshot = Path(runtime), Path(snapshot)
-    _existing_private_directory(runtime)
     prefixes = {"claude-code": ("claude-worker-runtime-",),
                 "opencode": ("opencode-worker-runtime-",),
                 "agy": ("agy-worker-runtime-",)}[backend]
@@ -888,9 +887,18 @@ def _runtime_record(runtime, snapshot, *, allow_legacy=False, backend="claude-co
     if (runtime.parent != runtime_parent() or not runtime.name.startswith(prefixes)
             or snapshot.parent != runtime):
         raise ValueError("invalid owned runtime snapshot path")
-    info = runtime.lstat()
+    if os.name == "nt" and after_sandbox:
+        info = windows_runtime.owned_path(runtime, after_sandbox=True)
+        marker = windows_runtime.owned_path(snapshot, after_sandbox=True)
+        if not stat.S_ISDIR(info.st_mode) or not stat.S_ISREG(marker.st_mode) or marker.st_nlink != 1:
+            raise ValueError("invalid sandbox temporary runtime or ownership marker")
+        snapshot_identity = {"device": marker.st_dev, "inode": marker.st_ino}
+    else:
+        _existing_private_directory(runtime)
+        info = runtime.lstat()
+        snapshot_identity = _handle_identity(snapshot)
     return {"path": str(runtime), "device": info.st_dev, "inode": info.st_ino,
-            "snapshot": str(snapshot), "snapshot_identity": _handle_identity(snapshot)}
+            "snapshot": str(snapshot), "snapshot_identity": snapshot_identity}
 
 
 def _validate_runtime(record, *, backend="claude-code"):
@@ -899,7 +907,7 @@ def _validate_runtime(record, *, backend="claude-code"):
     if not isinstance(record, dict):
         raise ValueError("invalid runtime ownership record")
     runtime, snapshot = Path(record.get("path", "")), Path(record.get("snapshot", ""))
-    if _runtime_record(runtime, snapshot, allow_legacy=True, backend=backend) != record:
+    if _runtime_record(runtime, snapshot, allow_legacy=True, after_sandbox=True, backend=backend) != record:
         raise ValueError("runtime snapshot belongs to another run or has been damaged")
     for directory, dirs, files in os.walk(runtime, followlinks=False):
         for name in dirs + files:
@@ -909,6 +917,13 @@ def _validate_runtime(record, *, backend="claude-code"):
                     (os.name != "nt" and info.st_uid != os.getuid())):
                 raise ValueError("runtime contains an unsafe entry")
     return runtime
+
+
+def _remove_runtime(path):
+    if os.name == "nt":
+        windows_runtime.remove_runtime(path)
+    else:
+        shutil.rmtree(path)
 
 
 class SessionOwnership:
@@ -987,7 +1002,7 @@ class SessionOwnership:
                 if _matches_handle(target, identity, kind):
                     target.unlink()
             if runtime is not None:
-                shutil.rmtree(runtime)
+                _remove_runtime(runtime)
             if manifest.get("status") == "active":
                 manifest.update(status="abandoned", ended_at=time.time())
             if _matches_handle(self.owner_path, owner_identity):
@@ -1041,7 +1056,7 @@ class SessionOwnership:
                 raise ValueError("control owner changed during close")
             self.remove_handles()
             if runtime is not None:
-                shutil.rmtree(runtime)
+                _remove_runtime(runtime)
             self.owner_path.unlink()
             with self.journal.lock:
                 self.journal.manifest["cleanup_confirmed"] = True

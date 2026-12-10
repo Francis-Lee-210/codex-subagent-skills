@@ -9,6 +9,7 @@ from pathlib import Path
 import queue
 import re
 import secrets
+import shutil
 import subprocess
 import threading
 import time
@@ -364,7 +365,15 @@ class OpenCodeConnection:
                 "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "PATHEXT", "COMSPEC",
             ) if key in source_env})
             self.env.update(TEMP=str(self.runtime_dir / "tmp"), TMP=str(self.runtime_dir / "tmp"))
-            system_dirs = [os.path.join(self.env["SYSTEMROOT"], "System32"), self.env["SYSTEMROOT"]]
+            system32 = Path(self.env["SYSTEMROOT"]) / "System32"
+            system_dirs = [str(system32), str(system32 / "WindowsPowerShell/v1.0"), self.env["SYSTEMROOT"]]
+            # OpenCode uses Git to open the project. Windows ships PowerShell in
+            # System32, while Git and newer PowerShell normally live separately.
+            search = os.pathsep.join(p for p in source_env.get("PATH", "").split(os.pathsep) if os.path.isabs(p))
+            for tool in ("git.exe", "pwsh.exe"):
+                executable = shutil.which(tool, path=search) if search else None
+                if executable and Path(executable).is_absolute():
+                    system_dirs.append(str(Path(executable).parent))
         else:
             system_dirs = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         self.env.update({
@@ -467,7 +476,7 @@ class OpenCodeConnection:
         except HTTPError as exc:
             raw = exc.read()
             error = json.loads(raw) if raw else {}
-            raise ValueError("OpenCode API " + str(exc.code) + ": " +
+            raise ValueError("OpenCode API " + method + " " + path.split("?", 1)[0] + " returned " + str(exc.code) + ": " +
                              str(error.get("_tag", "request failed")) + ": " +
                              str(error.get("message", ""))) from None
         if not raw:
@@ -697,6 +706,16 @@ class OpenCodeConnection:
     def interrupt(self, session_id):
         return self.request("POST", "/api/session/" + quote(session_id, safe="") +
                             "/interrupt?resume=false", {}, _cleanup=True)
+
+    def close_stdio_server(self):
+        # OpenCode's --stdio server shuts down on EOF. Let the native sandbox
+        # broker observe that exit before the owning worker terminates its Job.
+        if self.proc.stdin:
+            self.proc.stdin.close()
+        try:
+            self.proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            pass  # stop_group still terminates the Job and verifies cleanup.
 
     def close(self):
         """Release handles after the owning worker has confirmed tree cleanup."""

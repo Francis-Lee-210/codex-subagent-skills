@@ -175,6 +175,12 @@ if __name__ == "__main__":
         subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("role_dispatch_probe.py").resolve()),
                         binary, str(CODEX_HOME), str(PROJECT), "--role",
                         "opencode-relay" if action == "hook-dispatch" else "luna-worker"], cwd=PROJECT, check=True, timeout=125)
+    elif action == "diag-setup":
+        path = CODEX_HOME / "external-subagent/agents/bin/opencode_connection.py"
+        src = path.read_text(encoding="utf-8")
+        src = src.replace('[self.executable, "serve",', '[self.executable, "--print-logs", "--log-level", "DEBUG", "serve",')
+        src = src.replace('(self.runtime_dir / "server.stderr.log").open("xb")', 'open(' + repr(str(ROOT / "synthetic-server.log")) + ', "ab")')
+        path.write_text(src, encoding="utf-8")
     elif action == "dispatch":
         bins = json.loads(BIN_FILE.read_text())
         run(sys.executable, "-B", Path(__file__).with_name("cloud_relay.py"), "--codex-home", CODEX_HOME,

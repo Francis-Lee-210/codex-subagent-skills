@@ -1,4 +1,5 @@
 """Native Windows job and private-state behavior. No external services."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -35,31 +36,47 @@ class WindowsRuntimeTests(unittest.TestCase):
                 runtime._open_private(path)
 
     def test_worker_exit_terminates_its_job_and_preserves_a_sibling_job(self):
-        import json
         with tempfile.TemporaryDirectory() as temp:
             marker = Path(temp) / "child.json"
-            child = ("import os,sys,time,pathlib,json;"
-                     "pathlib.Path(sys.argv[1]).write_text(json.dumps(os.getpid()));time.sleep(60)")
-            owner = ("import sys,os;sys.path.insert(0,sys.argv[1]);import windows_runtime as w;"
-                     "p=w.popen_job([sys.executable,'-c',sys.argv[2],sys.argv[3]]);"
-                     "sys.stdin.readline();os._exit(0)")
-            with subprocess.Popen([sys.executable, "-B", "-c", owner, sys.path[0], child, str(marker)],
-                                  stdin=subprocess.PIPE) as parent:
+            child = ("import os,sys,time,pathlib,json,subprocess;"
+                     "g=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']);"
+                     "p=pathlib.Path(sys.argv[1]);"
+                     "p.with_suffix('.tmp').write_text(json.dumps([os.getpid(),g.pid]));"
+                     "p.with_suffix('.tmp').replace(p);time.sleep(60)")
+            ready = marker.with_name("launcher-ready")
+            release = marker.with_name("release")
+            owner = ("import sys,os,time,pathlib;sys.path.insert(0,sys.argv[1]);import windows_runtime as w;"
+                     "p=w.popen_job([sys.executable,'-c',sys.argv[2],sys.argv[3]], stdin=-3);"
+                     "pathlib.Path(sys.argv[4]).write_text(str(p.pid));"
+                     "\nwhile not pathlib.Path(sys.argv[5]).exists():"
+                     "\n if p.poll() is not None: raise RuntimeError(f'child exited: {p.returncode}')"
+                     "\n time.sleep(0.02)"
+                     "\nos._exit(0)")
+            argv = [sys.executable, "-B", "-c", owner, str(Path(windows_runtime.__file__).parent),
+                    child, str(marker), str(ready), str(release)]
+            with tempfile.TemporaryFile(mode="w+b") as log, subprocess.Popen(argv,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=log) as parent:
                 sibling = windows_runtime.popen_job([sys.executable, "-c", "import time;time.sleep(60)"])
                 try:
                     limit = time.monotonic() + 10
-                    while not marker.exists() and time.monotonic() < limit:
+                    while not marker.exists() and parent.poll() is None and time.monotonic() < limit:
                         time.sleep(0.05)
-                    self.assertTrue(marker.exists())
-                    pid = json.loads(marker.read_text())
-                    started, alive = windows_runtime.process_status(pid)
+                    if not marker.exists():
+                        log.seek(0)
+                        self.fail(f"launcher_ready={ready.exists()} owner_exit={parent.poll()}: {log.read()!r}")
+                    root, descendant = json.loads(marker.read_text())
+                    started, alive = windows_runtime.process_status(root)
                     self.assertTrue(alive and started)
-                    parent.stdin.close()
+                    descendant_birth, alive = windows_runtime.process_status(descendant)
+                    self.assertTrue(alive and descendant_birth)
+                    release.touch()
                     parent.wait(5)
                     limit = time.monotonic() + 5
-                    while not windows_runtime.tree_gone(pid, started) and time.monotonic() < limit:
+                    while not windows_runtime.tree_gone(root, started) and time.monotonic() < limit:
                         time.sleep(0.05)
-                    self.assertTrue(windows_runtime.tree_gone(pid, started))
+                    self.assertTrue(windows_runtime.tree_gone(root, started))
+                    current, alive = windows_runtime.process_status(descendant)
+                    self.assertFalse(alive and current == descendant_birth)
                     self.assertIsNone(sibling.poll())
                     self.assertTrue(runtime.stop_group(sibling))
                 finally:
