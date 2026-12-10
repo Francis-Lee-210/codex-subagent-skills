@@ -8,7 +8,7 @@ from cloud_setup import BIN_FILE, PROJECT, ROOT, run
 
 codex = json.loads(BIN_FILE.read_text())["codex"]
 node = shutil.which("node.exe")
-mode = "mxc" if os.environ["RUNNER_ARCH"].upper() == "ARM64" else "elevated"
+mode = os.environ["TEST_WINDOWS_BACKEND"]
 work = Path(os.environ["TEMP"])/"native relay project"
 work.mkdir(exist_ok=True)
 for project in (work, PROJECT):

@@ -44,7 +44,7 @@ Choose `--connection free` to select `opencode/deepseek-v4.1-flash-free` through
 
 ### OpenCode with your own API
 
-Choose `--connection configured` to use an existing supported API connection. For an OpenAI-compatible endpoint, add the provider to `~/.config/opencode/opencode.jsonc` or to the configuration under `OPENCODE_CONFIG_DIR`. Replace `actual-provider-model` with the model ID supplied by your provider. Store the key in a private local file, for example with permissions `0600`, or reuse OpenCode's supported `{env:VARIABLE}` syntax. [OpenCode providers](https://opencode.ai/docs/providers/) · [Configuration variables](https://opencode.ai/docs/config/#variables)
+Choose `--connection configured` to use an existing supported API connection. For an OpenAI-compatible endpoint, add the provider to `~/.config/opencode/opencode.jsonc` or to the configuration under `OPENCODE_CONFIG_DIR`. Replace `actual-provider-model` with the model ID supplied by your provider. Store the key in a private local file using Windows file permissions or macOS mode `0600`, or reuse OpenCode's supported `{env:VARIABLE}` syntax. [OpenCode providers](https://opencode.ai/docs/providers/) · [Configuration variables](https://opencode.ai/docs/config/#variables)
 
 ```jsonc
 {

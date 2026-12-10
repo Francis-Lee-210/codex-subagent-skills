@@ -115,7 +115,7 @@ The equivalent PowerShell delivery commands use the same event sequence and chec
 
 ACK establishes retrieval/readiness to display, not proof of UI display. Report genuine failures rather than answering the assignment yourself.
 
-Resume with a fresh Relay/current scopes, the same state and cwd, and `--resume SESSION_UUID`. The worker restores the same native OpenCode session from its persistent isolated data. Missing/incompatible state is an error, not permission to start silently elsewhere. Claude sessions and bindings cannot be resumed as OpenCode. Temporary per-run files are removed after confirmed cleanup; the isolated session data remains for resume. Delete the whole development fixture only after verification no longer needs it.
+Resume with a fresh Relay/current scopes, the same state and cwd, and `--resume SESSION_UUID`. The worker restores the same native OpenCode session from its persistent isolated data. On Windows this data lives under `%LOCALAPPDATA%\CodexExternalSubagent\opencode\`, grouped by Relay installation and session. Keep that directory when resuming or updating. Missing/incompatible state is an error, not permission to start silently elsewhere. Claude sessions and bindings cannot be resumed as OpenCode. Temporary per-run files are removed after confirmed cleanup; the isolated session data remains for resume. Delete the whole development fixture only after verification no longer needs it.
 
 ## Verification boundary
 

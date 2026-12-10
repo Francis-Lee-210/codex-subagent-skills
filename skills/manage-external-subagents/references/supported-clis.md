@@ -40,7 +40,7 @@ py -3 -B .\scripts\manage_relays.py doctor opencode
 
 ### OpenCode + 自有 API
 
-已用 OpenCode 的用户可以沿用现有支持的 API 连接。对于 OpenAI 兼容端点，可在用户 `~/.config/opencode/opencode.jsonc` 或自己的 `OPENCODE_CONFIG_DIR` 配置供应商。模型 ID 在此示例里是 `personal/my-model`，按供应商真实模型名修改 `modelID`。让用户在本机向私有文件 `~/.config/opencode/keys/personal` 存入 Key，并将文件权限设为 `0600`。已有基于环境变量的接入可沿用 CLI 支持的 `{env:VARIABLE}`。保留其他现用配置。安装时选 `--connection configured`。[OpenCode 自定义供应商](https://opencode.ai/docs/providers/) · [OpenCode 配置变量](https://opencode.ai/docs/config/#variables)
+已用 OpenCode 的用户可以沿用现有支持的 API 连接。对于 OpenAI 兼容端点，可在用户 `~/.config/opencode/opencode.jsonc` 或自己的 `OPENCODE_CONFIG_DIR` 配置供应商。模型 ID 在此示例里是 `personal/my-model`，按供应商真实模型名修改 `modelID`。让用户在本机的私有文件 `~/.config/opencode/keys/personal` 存入 Key。macOS 可使用 `0600`，Windows 可用当前用户的私有目录及 Windows 文件访问权限。Windows 的 `~` 指向 `%USERPROFILE%`。已有基于环境变量的接入可沿用 CLI 支持的 `{env:VARIABLE}`。保留其他现用配置。安装时选 `--connection configured`。[OpenCode 自定义供应商](https://opencode.ai/docs/providers/) · [OpenCode 配置变量](https://opencode.ai/docs/config/#variables)
 
 ```jsonc
 {

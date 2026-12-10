@@ -7,14 +7,21 @@ permissions:
 
 jobs:
   acceptance:
-    name: Full setup on ${{ matrix.os }}
+    name: ${{ matrix.label }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm, windows-2025, macos-15]
+        include:
+          - {os: windows-11-arm, label: Windows 11 ARM elevated, backend: elevated}
+          - {os: windows-11-arm, label: Windows 11 ARM MXC, backend: mxc}
+          - {os: windows-11-arm, label: Windows 11 ARM MXC with x64 CLI, backend: mxc, x64: '1'}
+          - {os: windows-2025, label: Windows Server x64 elevated, backend: elevated}
+          - {os: macos-15, label: macOS ARM}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
+      TEST_WINDOWS_BACKEND: ${{ matrix.backend }}
+      TEST_OPENCODE_X64: ${{ matrix.x64 }}
       PYTHONUTF8: '1'
       PYTHONIOENCODING: utf-8
     steps:

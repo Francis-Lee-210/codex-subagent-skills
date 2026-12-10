@@ -721,9 +721,18 @@ class OpenCodeConnection:
 
     def close(self):
         """Release handles after the owning worker has confirmed tree cleanup."""
+        stopped = True
         if self.proc is not None:
+            if os.name == "nt" and self.proc.relay_job.handle:
+                # A connection-only probe has no outer worker or tracker.
+                from worker_runtime import stop_group
+                try:
+                    self.close_stdio_server()
+                finally:
+                    stopped = stop_group(self.proc)
             for handle in (self.proc.stdin, self.proc.stdout):
                 if handle is not None:
                     handle.close()
         if self._stderr is not None:
             self._stderr.close()
+        return stopped

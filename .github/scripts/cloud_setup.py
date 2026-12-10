@@ -70,7 +70,7 @@ def prepare():
         f.write("[projects." + json.dumps(str(PROJECT.resolve())) + ']\ntrust_level = "trusted"\n')
     shutil.copytree(Path(__file__).resolve().parents[2] / "skills/setup-subagents", SETUP)
     if IS_WINDOWS:
-        mode = "mxc" if os.environ["RUNNER_ARCH"].upper() == "ARM64" else "elevated"
+        mode = os.environ["TEST_WINDOWS_BACKEND"]
         with (CODEX_HOME / "config.toml").open("a", encoding="utf-8") as f:
             f.write(f'[windows]\nsandbox = "{mode}"\n')
         print(f"Native sandbox chosen for this fixture: {mode}", flush=True)
@@ -79,6 +79,8 @@ def prepare():
         arch = os.environ["RUNNER_ARCH"].upper()
         kind = {"ARM64": "windows-arm", "X64": "windows-x64"}[arch]
     codex_arch, codex_hash, cli_arch, cli_hash = INPUTS[kind]
+    if IS_WINDOWS and os.environ.get("TEST_OPENCODE_X64") == "1":
+        _, _, cli_arch, cli_hash = INPUTS["windows-x64"]
     codex_package = download("https://github.com/openai/codex/releases/download/rust-v0.175.0",
                              f"codex-package-{codex_arch}.tar.gz", codex_hash)
     cli_package = download("https://github.com/anomalyco/opencode/releases/download/v2.4.2",
@@ -177,8 +179,9 @@ if __name__ == "__main__":
                         "opencode-relay" if action == "hook-dispatch" else "luna-worker"], cwd=PROJECT, check=True, timeout=125)
     elif action == "host-worker":
         bins = json.loads(BIN_FILE.read_text())
-        run(sys.executable, "-B", Path(__file__).with_name("actual_relay_dispatch.py").resolve(),
-            bins["codex"], bins["opencode"], CODEX_HOME, PROJECT, sys.argv[2], timeout=225)
+        subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("actual_relay_dispatch.py").resolve()),
+                        bins["codex"], bins["opencode"], str(CODEX_HOME), str(PROJECT), sys.argv[2]], cwd=PROJECT,
+                       check=True, timeout=225)
     elif action == "diag-setup":
         path = CODEX_HOME / "external-subagent/agents/bin/opencode_connection.py"
         src = path.read_text(encoding="utf-8")
