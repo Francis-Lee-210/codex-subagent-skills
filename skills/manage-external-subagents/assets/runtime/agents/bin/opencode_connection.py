@@ -6,10 +6,11 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import secrets
-import selectors
 import subprocess
+import threading
 import time
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit
@@ -61,15 +62,19 @@ def cli_model_config(cwd, environ, model_override=None):
     cwd = Path(cwd).resolve()
     if environ.get("OPENCODE_DISABLE_FREE_MODELS", "").lower() in ("1", "true"):
         raise ValueError("OpenCode provider restrictions need native policy support in this adapter")
-    home = Path(environ.get("HOME", str(Path.home())))
+    home = Path(environ.get("USERPROFILE" if os.name == "nt" else "HOME") or Path.home())
     global_dir = Path(environ.get("OPENCODE_CONFIG_DIR") or
                       str(Path(environ.get("XDG_CONFIG_HOME", str(home / ".config"))) / "opencode"))
     names = ("opencode.json", "opencode.jsonc")
-    managed = Path("/Library/Application Support/opencode")
-    preferences = Path("/Library/Managed Preferences")
-    if (any((managed / name).is_file() for name in names)
-            or (preferences / "ai.opencode.managed.plist").is_file()
-            or (preferences / environ.get("USER", "user") / "ai.opencode.managed.plist").is_file()):
+    if os.name == "nt":
+        managed = Path(environ.get("PROGRAMDATA", r"C:\ProgramData")) / "opencode"
+        managed_entries = [managed / name for name in (*names, "agents", "commands", "skills", "plugins")]
+    else:
+        managed = Path("/Library/Application Support/opencode")
+        preferences = Path("/Library/Managed Preferences")
+        managed_entries = [*(managed / name for name in names), preferences / "ai.opencode.managed.plist",
+                           preferences / environ.get("USER", "user") / "ai.opencode.managed.plist"]
+    if any(path.is_file() or (path.is_dir() and any(path.iterdir())) for path in managed_entries):
         raise ValueError("Managed OpenCode configuration is not supported by this isolated adapter")
     files = [global_dir / name for name in names]
     if environ.get("OPENCODE_CONFIG"):
@@ -80,7 +85,7 @@ def cli_model_config(cwd, environ, model_override=None):
                   if (directory / name).resolve() not in {p.resolve() for p in files}]
         files += [directory / ".opencode" / name for directory in ancestors for name in names
                   if (directory / ".opencode").resolve() != global_dir.resolve()]
-    sources = [(str(path), path.parent, path.read_text()) for path in files if path.is_file()]
+    sources = [(str(path), path.parent, path.read_text(encoding="utf-8-sig")) for path in files if path.is_file()]
     if "OPENCODE_CONFIG_CONTENT" in environ:
         sources.append(("OPENCODE_CONFIG_CONTENT", cwd, environ["OPENCODE_CONFIG_CONTENT"]))
     merged, model_source = {}, None
@@ -100,7 +105,7 @@ def cli_model_config(cwd, environ, model_override=None):
                 path = match[1]
                 path = home / path[2:] if path.startswith("~/") else directory / path
                 try:
-                    return json.dumps(path.read_text().strip())[1:-1]
+                    return json.dumps(path.read_text(encoding="utf-8-sig").strip())[1:-1]
                 except OSError:
                     return ""
             return re.sub(r"\{file:([^}]+)\}", file_value, text)
@@ -314,6 +319,8 @@ class OpenCodeConnection:
         self.runtime_dir = Path(runtime_dir).resolve()
         self.data_dir = Path(data_dir).resolve()
         self.executable = executable_path(executable, source_env)
+        if os.name == "nt" and Path(self.executable).suffix.lower() != ".exe":
+            raise ValueError("Select a native opencode.exe using EXTERNAL_SUBAGENT_OPENCODE_BIN")
         self.deadline = deadline
         self.proc = None
         self.url = None
@@ -351,8 +358,17 @@ class OpenCodeConnection:
         self.env = {key: source_env[key] for key in (
             "HOME", "CODEX_HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "SYSTEMROOT"
         ) if key in source_env}
+        if os.name == "nt":
+            self.env.update({key: source_env[key] for key in (
+                "WINDIR", "SYSTEMDRIVE", "PROGRAMDATA", "USERPROFILE", "USERNAME", "APPDATA",
+                "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "PATHEXT", "COMSPEC",
+            ) if key in source_env})
+            self.env.update(TEMP=str(self.runtime_dir / "tmp"), TMP=str(self.runtime_dir / "tmp"))
+            system_dirs = [os.path.join(self.env["SYSTEMROOT"], "System32"), self.env["SYSTEMROOT"]]
+        else:
+            system_dirs = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         self.env.update({
-            "PATH": os.pathsep.join((str(Path(self.executable).parent), "/usr/bin", "/bin", "/usr/sbin", "/sbin")),
+            "PATH": os.pathsep.join([str(Path(self.executable).parent), *system_dirs]),
             "XDG_CONFIG_HOME": str(self.runtime_dir / "config"),
             "XDG_DATA_HOME": str(self.data_dir),
             "XDG_CACHE_HOME": str(self.data_dir / "cache"),
@@ -378,39 +394,55 @@ class OpenCodeConnection:
             raise ValueError(reason)
         self._stderr = (self.runtime_dir / "server.stderr.log").open("xb")
         command = command_wrapper(self.command) if command_wrapper else self.command
-        self.proc = subprocess.Popen(command, env=self.env, cwd=self.runtime_dir,
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=self._stderr, start_new_session=True)
+        pipes = dict(env=self.env, cwd=self.runtime_dir, stdin=subprocess.PIPE,
+                     stdout=subprocess.PIPE, stderr=self._stderr)
+        if os.name == "nt":
+            from windows_runtime import popen_job
+            self.proc = popen_job(command, **pipes)
+        else:
+            self.proc = subprocess.Popen(command, **pipes, start_new_session=True)
         if on_spawn:
             on_spawn(self.proc)
-        readiness = b""
-        with selectors.DefaultSelector() as selector:
-            selector.register(self.proc.stdout, selectors.EVENT_READ)
-            while time.monotonic() < self.deadline:
-                reason = self._stop_requested() if self._stop_requested else None
-                if reason:
-                    raise ValueError(reason)
-                if selector.select(max(0, min(0.25, self.deadline - time.monotonic()))):
-                    chunk = os.read(self.proc.stdout.fileno(), 65536)
-                    if not chunk:
-                        raise RuntimeError("OpenCode exited before readiness")
-                    readiness += chunk
-                    if b"\n" not in readiness:
-                        continue
-                    ready = json.loads(readiness.split(b"\n", 1)[0])
-                    if not isinstance(ready, dict) or not isinstance(ready.get("url"), str):
-                        raise ValueError("Invalid OpenCode readiness response")
-                    address = urlsplit(ready["url"])
-                    if (address.scheme != "http" or address.hostname != "127.0.0.1"
-                            or address.port is None or address.username or address.password
-                            or address.query or address.fragment or address.path not in ("", "/")):
-                        raise ValueError("OpenCode server must listen on an isolated localhost port")
-                    self.url = ready["url"].rstrip("/")
-                    self.verify_model()
-                    return self
-                if self.proc.poll() is not None:
-                    raise RuntimeError("OpenCode exited before readiness")
-        raise TimeoutError("OpenCode deadline reached during startup")
+        # Windows selectors only accept sockets. A single bounded pipe read lets
+        # the owner keep polling lifecycle cancellation on either platform.
+        readiness = queue.Queue(maxsize=1)
+        def read_ready_line():
+            try:
+                readiness.put(self.proc.stdout.readline(65537))
+            except (ValueError, OSError):
+                readiness.put(b"")
+        threading.Thread(target=read_ready_line, daemon=True).start()
+        while time.monotonic() < self.deadline:
+            reason = self._stop_requested() if self._stop_requested else None
+            if reason:
+                raise ValueError(reason)
+            try:
+                line = readiness.get(timeout=max(0, min(0.25, self.deadline - time.monotonic())))
+            except queue.Empty:
+                if self.proc.poll() is None:
+                    continue
+                line = b""
+            if not line:
+                if os.name == "nt":
+                    raise RuntimeError("OpenCode exited before readiness. Check the native Codex Windows sandbox "
+                                       "(MXC or elevated), its deny-read permissions and loopback access.")
+                raise RuntimeError("OpenCode exited before readiness")
+            if len(line) > 65536 or not line.endswith(b"\n"):
+                raise ValueError("Invalid OpenCode readiness line")
+            break
+        else:
+            raise TimeoutError("OpenCode deadline reached during startup")
+        ready = json.loads(line)
+        if not isinstance(ready, dict) or not isinstance(ready.get("url"), str):
+            raise ValueError("Invalid OpenCode readiness response")
+        address = urlsplit(ready["url"])
+        if (address.scheme != "http" or address.hostname != "127.0.0.1"
+                or address.port is None or address.username or address.password
+                or address.query or address.fragment or address.path not in ("", "/")):
+            raise ValueError("OpenCode server must listen on an isolated localhost port")
+        self.url = ready["url"].rstrip("/")
+        self.verify_model()
+        return self
 
     def request(self, method, path, body=None, *, _cleanup=False):
         if _cleanup and (method != "POST" or not path.startswith("/api/session/")

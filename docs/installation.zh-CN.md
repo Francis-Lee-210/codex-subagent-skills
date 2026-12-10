@@ -36,12 +36,12 @@ Codex 会发现新增的 Skill；如果菜单尚未刷新，重新打开 Codex�
 
 **内部助手**使用用户在 Codex 中可选的模型。初始化时，agent 会结合套餐、额度偏好、任务难度以及模型的工具和视觉能力给出建议。例如，截图和桌面操作优先考虑支持 Computer Use 的内部角色。用户可以单次点名助手，也可以长期修改分工。
 
-**外部助手**在本机运行用户选定的 CLI，并通过该 CLI 使用模型。当前随包提供的 worker 只面向 macOS，需 Python 3.11 或更新版本、本机 Codex CLI 以及选定的外部 CLI；项目开发验证使用 Python 3.13。两条推荐路线是 Claude Code 搭配个人 DeepSeek API，以及 OpenCode V2 搭配配置时核实的内置免费 DeepSeek。用户希望 agent 替他选择默认路线时，可推荐 OpenCode 免费 DeepSeek；沿用用户明确指定的工具。已有 Antigravity CLI（AGY）用户也可以接入 Google Gemini API；当前适配模型 ID 是 `gemini-4-hydrogen`。订阅预设调节的是 Codex 侧的用量，外部 API 遵循所选入口的计费规则。免费入口可能调整。[DeepSeek 的 Claude Code 接入说明](https://api-docs.deepseek.com/guides/anthropic_api/) · [OpenCode 的免费模型](https://opencode.ai/docs/console/models/#free-models)
+**外部助手**在本机运行用户选定的 CLI，并通过该 CLI 使用模型。原生 Windows 可接入 OpenCode V2，macOS 还可接入 Claude Code 和 AGY。运行外部 worker 需 Python 3.11 或更新版本、本机 Codex CLI 以及选定的外部 CLI；项目开发验证使用 Python 3.13。两条推荐路线是 Claude Code 搭配个人 DeepSeek API，以及 OpenCode V2 搭配配置时核实的内置免费 DeepSeek。用户希望 agent 替他选择默认路线时，可推荐 OpenCode 免费 DeepSeek；沿用用户明确指定的工具。已有 Antigravity CLI（AGY）用户也可以接入 Google Gemini API；当前适配模型 ID 是 `gemini-4-hydrogen`。订阅预设调节的是 Codex 侧的用量，外部 API 遵循所选入口的计费规则。免费入口可能调整。[DeepSeek 的 Claude Code 接入说明](https://api-docs.deepseek.com/guides/anthropic_api/) · [OpenCode 的免费模型](https://opencode.ai/docs/console/models/#free-models)
 
 ## Windows 与 macOS 的支持范围
 
 这三个 Skill 是 Codex 可发现的说明文件。Windows 原生 Codex 支持 skills 和自定义 subagents，因此可以安装这些 Skill，并配置 Codex 内部角色；默认 Codex home 为 `%USERPROFILE%\.codex`，用户级角色位于 `%USERPROFILE%\.codex\agents\`，项目级角色位于项目的 `.codex/agents/`。[Windows 桌面应用](https://learn.chatgpt.com/docs/windows/windows-app) · [自定义 subagents](https://developers.openai.com/codex/subagents)
 
-外部 worker 是另一个边界：当前包内 Claude Code、OpenCode 和 AGY 执行器只在 macOS 实现并验证。它们依赖 Unix 文件锁、Unix domain socket、`/private/tmp`、`/bin/ps` 和 Codex macOS sandbox profile；不能在 Windows 原生模式下运行。Windows 上可完成内部角色配置，外部 worker 需等待 Windows/Linux 适配。Codex 的 WSL 模式也未在本项目验证；不要把 WSL 当作已支持的运行路径。Skill 目录可在 Codex 的 Windows 工作流中使用，不代表附带的执行器跨平台。[Windows sandbox 与 WSL 说明](https://learn.chatgpt.com/docs/windows/windows-sandbox)
+在原生 Windows 上，使用已配置好 API 的 OpenCode V2、Windows 版 Codex CLI 和 Python 3.11+。让 `$manage-external-subagents` 预览 OpenCode 安装，确认后写入。打开新的本地 Codex 聊天，审核并信任五个 hooks，再派发一次小任务。WSL 的外部 Relay 尚待适配。[Windows 沙箱](https://learn.chatgpt.com/docs/windows/windows-sandbox)
 
 安装 Skill 只是让 Codex 获得配置说明。第一次接入时，agent 根据你的选择准备角色和 hooks。Codex 要求信任新 hooks 时，请在官方界面查看命令并完成信任，再开新聊天。用一条只含测试文字的任务检查实际使用的 CLI、模型和回传结果。停止、权限交互和恢复会话可以分别验证。[Codex hooks 的信任设置](https://developers.openai.com/codex/hooks/)

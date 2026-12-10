@@ -15,7 +15,7 @@ python3 -B scripts/render_roles.py --profile economy
 python3 -B scripts/render_roles.py --profile capability
 ```
 
-Windows PowerShell 中，在该 Skill 目录运行 `py -3 --version` 确认 Python 为 3.11 或以上，再运行 `py -3 .\scripts\render_roles.py --profile economy` 或 `py -3 .\scripts\render_roles.py --profile capability`。这只生成供 Codex 使用的 TOML 文本；Windows 原生角色目录是 `%USERPROFILE%\.codex\agents\`，项目角色目录是项目的 `.codex\agents\`。该脚本的跨平台用法不代表随包外部 worker 支持 Windows；后者目前仅在 macOS 实现和验证。
+Windows PowerShell 中，在该 Skill 目录运行 `py -3 --version` 确认 Python 为 3.11 或以上，再运行 `py -3 .\scripts\render_roles.py --profile economy` 或 `py -3 .\scripts\render_roles.py --profile capability`。这只生成供 Codex 使用的 TOML 文本；Windows 原生角色目录是 `%USERPROFILE%\.codex\agents\`，项目角色目录是项目的 `.codex\agents\`。Windows 原生 OpenCode Relay 的安装与运行由 `manage-external-subagents` 管理。
 
 - **创建角色时**，将用户选定的 TOML 写入对应作用范围的 `agents/` 目录，并按实际可用模型调整。已有同职责角色时复用。当前配置禁用了原生子代理时，仅在用户选择启用子代理且对应设置层允许时修改开关。[Codex 自定义角色](https://developers.openai.com/codex/subagents)
 - **修改一个角色或切换预设时**，在现有角色的有效文件做局部补丁。纯模型切换只改 `model` 和 `model_reasoning_effort` 中需要变动的字段。保留描述、指令、工具权限、MCP、供应商、未知字段和注释。写入前按解析后的 TOML 比较差异，避免整表重新序列化。若发现显式自定义设置与选中的预设冲突，先说清将改哪项，再用已有授权处理或向用户确认这一项。

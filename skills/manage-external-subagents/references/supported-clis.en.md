@@ -2,9 +2,19 @@
 
 **English** · [简体中文](supported-clis.md)
 
-The bundled relays run on macOS and require local Codex, the Codex CLI, Python 3.11 or later, and the external CLI you want to use. The workers use the macOS sandbox, process identity checks, and Unix sockets. You can configure native Codex roles on Windows.
+OpenCode V2 runs on native Windows and macOS. macOS also supports Claude Code and Antigravity. Install the native Codex CLI, Python 3.11+, and your selected CLI.
 
 The manager uses the current `CODEX_HOME`, which defaults to `~/.codex`. If you use a different Codex home, pass `--codex-home /absolute/path` and open Codex with that same home when you verify the setup.
+
+From the Skill folder in native Windows PowerShell, preview the installation. After approving it, apply and check the result.
+
+```powershell
+py -3 -B .\scripts\manage_relays.py install opencode --connection configured
+py -3 -B .\scripts\manage_relays.py install opencode --connection configured --apply
+py -3 -B .\scripts\manage_relays.py doctor opencode
+```
+
+Open a new local Codex chat with the same Codex home, review the installed hooks, and dispatch a small task through the chosen provider.
 
 ## Prepare the CLI connection
 

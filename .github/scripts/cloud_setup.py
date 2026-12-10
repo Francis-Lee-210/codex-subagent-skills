@@ -68,11 +68,12 @@ def prepare():
     run("git", "init", "--quiet")
     with (CODEX_HOME / "config.toml").open("w", encoding="utf-8") as f:
         f.write("[projects." + json.dumps(str(PROJECT.resolve())) + ']\ntrust_level = "trusted"\n')
-    bundle = download("https://github.com/Francis-Lee-210/codex-subagent-skills/releases/download/v0.2.0",
-                      "codex-subagent-skills.zip", "f0b46a5b678481551da7d0354b65a2db53e4e253848285826ca37e305651cf52")
-    with ZipFile(bundle) as z:
-        z.extractall(ROOT / "release")
-    shutil.copytree(ROOT / "release/codex-subagent-skills/skills/setup-subagents", SETUP)
+    shutil.copytree(Path(__file__).resolve().parents[2] / "skills/setup-subagents", SETUP)
+    if IS_WINDOWS:
+        mode = "mxc" if os.environ["RUNNER_ARCH"].upper() == "ARM64" else "elevated"
+        with (CODEX_HOME / "config.toml").open("a", encoding="utf-8") as f:
+            f.write(f'[windows]\nsandbox = "{mode}"\n')
+        print(f"Native sandbox chosen for this fixture: {mode}", flush=True)
     kind = "macos"
     if IS_WINDOWS:
         arch = os.environ["RUNNER_ARCH"].upper()
@@ -129,21 +130,17 @@ def native():
 
 def external():
     manager = EXTERNAL / "scripts/manage_relays.py"
-    names = ("opencode", "claude", "agy") if IS_WINDOWS else ("opencode",)
-    for name in names:
-        base = [sys.executable, "-B", manager, "install", name, "--codex-home", CODEX_HOME]
-        for mode in ([], ["--apply"]):
-            r = run(*base, *mode, capture=True, check=False)
-            print(name, mode or ["preview"], "exit", r.returncode, r.stdout.strip(), r.stderr.strip(), flush=True)
-            if IS_WINDOWS:
-                assert r.returncode != 0 and "requires macOS" in r.stderr
-            else:
-                r.check_returncode()
+    base = [sys.executable, "-B", manager, "install", "opencode", "--codex-home", CODEX_HOME, "--connection", "configured"]
+    run(*base)
+    assert not (CODEX_HOME / "hooks.json").exists()
+    run(*base, "--apply")
+    repeat = json.loads(run(*base, "--apply", capture=True).stdout)
+    assert repeat["changed"] == []
     if IS_WINDOWS:
-        assert not (CODEX_HOME / "hooks.json").exists()
-        assert not list((CODEX_HOME / "agents").glob("*-relay.toml"))
-        print("Full Relay acceptance BLOCKED: package declined native Windows before hook installation.", flush=True)
-        return 1
+        for unsupported in ("agy", "claude"):
+            result = run(sys.executable, "-B", manager, "install", unsupported, "--codex-home", CODEX_HOME,
+                         capture=True, check=False)
+            assert result.returncode != 0 and not (CODEX_HOME / "agents" / (unsupported+"-relay.toml")).exists()
     run(sys.executable, "-B", manager, "doctor", "opencode", "--codex-home", CODEX_HOME)
     hooks = json.loads((CODEX_HOME / "hooks.json").read_text())["hooks"]
     assert set(hooks) == {"UserPromptSubmit", "SubagentStart", "Interrupt", "Stop", "SubagentStop"}
@@ -169,6 +166,10 @@ if __name__ == "__main__":
         sys.exit(external())
     elif action == "host":
         observe(sys.argv[2])
+    elif action == "runtime-tests":
+        tests = Path(__file__).with_name("runtime_tests").resolve()
+        if tests.exists():
+            run(sys.executable, "-B", "-m", "unittest", "discover", "-s", tests, "-v")
     elif action == "native-dispatch":
         binary = json.loads(BIN_FILE.read_text())["codex"]
         subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("role_dispatch_probe.py").resolve()),

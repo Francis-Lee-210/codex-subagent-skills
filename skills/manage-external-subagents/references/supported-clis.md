@@ -1,8 +1,18 @@
 # 本地 Codex 接入外部 CLI
 
-随包的 Relay 在 macOS 上运行，需要本地 Codex、Codex CLI 和 Python 3.11 或更高版本。worker 使用 macOS 沙箱、进程身份检查及 Unix socket 控制任务。Windows 可配置 Codex 原生角色。Windows 原生环境和 WSL 暂无这套 Relay 的完整实现。
+原生 Windows 可接入 OpenCode V2，macOS 支持 OpenCode、Claude Code 和 AGY。需要本机 Codex CLI、Python 3.11+ 和选定的 CLI。
 
 安装脚本解析当前 `CODEX_HOME`，默认使用 `~/.codex`。指定其他安装时加 `--codex-home /absolute/path`，并在验收时打开使用同一配置位置的 Codex。
+
+在原生 Windows PowerShell 中，从本 Skill 目录运行以下命令。先确认 OpenCode 自己能使用选定的供应商。
+
+```powershell
+py -3 -B .\scripts\manage_relays.py install opencode --connection configured
+py -3 -B .\scripts\manage_relays.py install opencode --connection configured --apply
+py -3 -B .\scripts\manage_relays.py doctor opencode
+```
+
+第二条命令在用户确认预览后运行。同一个 Codex home 的新聊天中，审核已安装的 hooks，再验证一次实际派发。
 
 ## 在 CLI 里准备连接
 

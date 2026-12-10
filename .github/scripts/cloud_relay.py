@@ -56,11 +56,11 @@ def verify(codex_home, project, opencode, codex):
     hooks = json.loads((codex_home / 'hooks.json').read_text(encoding='utf-8'))['hooks']
     role = 'opencode-relay'
     base = [sys.executable, '-B', str(worker), '--state-dir', str(state)]
-    with tempfile.TemporaryDirectory(prefix='relay-cloud-', dir='/private/tmp') as directory, \
+    with tempfile.TemporaryDirectory(prefix='relay-cloud-', dir=None if os.name == 'nt' else '/private/tmp') as directory, \
          ThreadingHTTPServer(('127.0.0.1', 0), LocalProvider) as provider:
         root = Path(directory).resolve()
-        env = {key: os.environ[key] for key in ('PATH', 'USER', 'LOGNAME', 'LANG') if key in os.environ}
-        env.update(HOME=str(root), CODEX_HOME=str(codex_home), PYTHONUTF8='1',
+        env = {key: os.environ[key] for key in ('PATH', 'USER', 'LOGNAME', 'LANG', 'SYSTEMROOT', 'WINDIR', 'PATHEXT', 'COMSPEC', 'TEMP', 'TMP', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'USERNAME', 'SystemDrive') if key in os.environ}
+        env.update(HOME=str(root), USERPROFILE=str(root), CODEX_HOME=str(codex_home), PYTHONUTF8='1',
                    EXTERNAL_SUBAGENT_OPENCODE_BIN=str(opencode), EXTERNAL_SUBAGENT_CODEX_BIN=str(codex),
                    OPENCODE_CONFIG_DIR=str(root))
         (root / 'opencode.json').write_text(json.dumps({
@@ -80,10 +80,12 @@ def verify(codex_home, project, opencode, codex):
         def run_hook(name, session, turn, **more):
             groups = [group for group in hooks[name] if ('matcher' not in group
                       or re.search(group['matcher'], more.get('agent_type', '')))]
-            commands = [hook['command'] for group in groups for hook in group['hooks']
-                        if 'codex_lifecycle.py' in hook['command']]
+            field = "commandWindows" if os.name == "nt" else "command"
+            commands = [hook[field] for group in groups for hook in group['hooks'] if hook.get('type') == 'command']
             assert len(commands) == 1, f'Expected one installed Relay command for {name}'
-            result = subprocess.run(shlex.split(commands[0]), env=env, cwd=project,
+            argv = (commands[0]
+                    if os.name == "nt" else shlex.split(commands[0]))
+            result = subprocess.run(argv, env=env, cwd=project,
                                     input=json.dumps({'hook_event_name': name, 'session_id': session,
                                                       'turn_id': turn, 'cwd': str(project), **more}),
                                     capture_output=True, text=True, timeout=12)
@@ -113,14 +115,17 @@ def verify(codex_home, project, opencode, codex):
             return session, parent_turn, child_turn, child, owner, relay
 
         try:
-            for mode in ('reply', 'interrupt'):
+            saved_session = None
+            for mode in ('reply', 'resume', 'interrupt'):
                 session, parent_turn, child_turn, child, owner, relay = new_scopes()
                 provider.request_started.clear()
                 if mode == 'interrupt':
                     provider.pause.set()
                 command = base + ['--cwd', str(project), '--name', 'opencode-cloud-verify-' + mode,
-                                  '--timeout', '50', '--sandbox', 'read-only',
+                                  '--timeout', '120', '--sandbox', 'read-only',
                                   '--owner-scope', owner, '--relay-scope', relay]
+                if mode == 'resume':
+                    command += ['--resume', saved_session]
                 with subprocess.Popen(command, env={**env, 'CODEX_THREAD_ID': child}, cwd=project,
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                       text=True) as proc:
@@ -129,12 +134,12 @@ def verify(codex_home, project, opencode, codex):
                     proc.stdin = None
                     try:
                         if mode == 'interrupt':
-                            until = time.monotonic() + 35
+                            until = time.monotonic() + 95
                             while proc.poll() is None and time.monotonic() < until:
                                 if provider.request_started.wait(0.1):
                                     run_hook('Interrupt', session, parent_turn)
                                     break
-                        output, err = proc.communicate(timeout=62)
+                        output, err = proc.communicate(timeout=138)
                     except BaseException:
                         proc.terminate()
                         proc.communicate(timeout=20)
@@ -147,10 +152,15 @@ def verify(codex_home, project, opencode, codex):
                 final = events[-1]
                 assert final.get('cleanup_confirmed') is True, (final, err)
                 print(f'Real OpenCode {progress["cli_version"]} used the loopback fixture under Codex sandbox.', flush=True)
-                if mode == 'reply':
+                if mode in ('reply', 'resume'):
                     assert proc.returncode == 0 and final['type'] == 'worker.final' and final['text'] == MARKER, (events, err)
                     ref = next(event['run_ref'] for event in events if event['type'] == 'worker.started')
-                    complete_file = root / 'relay-result.txt'
+                    start = next(event for event in events if event['type'] == 'worker.started')
+                    if mode == 'resume':
+                        assert start['session_id'] == saved_session
+                        print('Resumed same OpenCode session with new lifecycle scopes and run ID.', flush=True)
+                    saved_session = start['session_id']
+                    complete_file = root / (mode + '-result.txt')
                     replay_args = base + ['--run-ref', ref, '--events', '--event-id', str(final['seq']),
                                           '--complete', '--output-file', str(complete_file)]
                     subprocess.run(replay_args, env=env, cwd=project, check=True, capture_output=True, timeout=15)
