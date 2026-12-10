@@ -41,6 +41,7 @@ with tempfile.TemporaryDirectory() as directory:
     scratch = temp/"runtime"
     data = temp/"data"
     scratch.mkdir()
+    (scratch/"tmp").mkdir()
     data.mkdir()
     for profile, expected in [("read-only",[False, False]),("workspace-write",[True,False])]:
         args = sandbox_command([sys.executable,"-I","-c",child,str(PROJECT)], PROJECT,state,scratch,data,profile,

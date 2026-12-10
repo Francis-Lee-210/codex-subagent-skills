@@ -83,8 +83,8 @@ def verify(codex_home, project, opencode, codex):
                    OPENCODE_CONFIG_DIR=str(root))
         if os.name == 'nt':
             import tomllib
-            role = tomllib.loads((codex_home/"agents/opencode-relay.toml").read_text(encoding="utf-8"))["developer_instructions"]
-            sandbox_selection = re.search(r"\$env:EXTERNAL_SUBAGENT_WINDOWS_SANDBOX = '(host|elevated)'",role)[1]
+            bindings = tomllib.loads((codex_home/"agents/opencode-relay.toml").read_text(encoding="utf-8"))["developer_instructions"]
+            sandbox_selection = re.search(r"\$env:EXTERNAL_SUBAGENT_WINDOWS_SANDBOX = '(host|elevated)'",bindings)[1]
             assert sandbox_selection == (os.environ.get("TEST_RELAY_MODE") or "host")
             env["EXTERNAL_SUBAGENT_WINDOWS_SANDBOX"] = sandbox_selection
         (root / 'opencode.json').write_text(json.dumps({
