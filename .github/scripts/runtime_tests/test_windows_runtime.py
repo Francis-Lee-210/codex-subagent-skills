@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,28 @@ class WindowsRuntimeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unexpected principal"):
                 runtime._open_private(path)
 
+    def test_sandbox_runtime_with_a_mapped_file_can_be_verified_and_retried(self):
+        path = runtime.make_temp_runtime("opencode-worker-runtime-")
+        self.addCleanup(shutil.rmtree, path, True)
+        marker = path / "owner.json"
+        runtime._write_private_json(marker, {"version": 1})
+        record = runtime._runtime_record(path, marker, backend="opencode")
+        # The sandbox grants access to its working directory, while control records
+        # are still held outside it. Both identities must still match the journal.
+        subprocess.run(["icacls", str(path), "/grant", "*S-1-1-0:(OI)(CI)(R)"],
+                       check=True, capture_output=True)
+        with self.assertRaisesRegex(ValueError, "unexpected principal"):
+            windows_runtime.owned_path(path)
+        mapped = path / "temporary.dll"
+        with mapped.open("wb"):
+            runtime_path = runtime._validate_runtime(record, backend="opencode")
+            with self.assertRaises(PermissionError):
+                runtime._remove_runtime(runtime_path, record)
+            self.assertTrue(marker.exists())
+        runtime_path = runtime._validate_runtime(record, backend="opencode")
+        runtime._remove_runtime(runtime_path, record)
+        self.assertFalse(path.exists())
+
     def test_worker_exit_terminates_its_job_and_preserves_a_sibling_job(self):
         with tempfile.TemporaryDirectory() as temp:
             marker = Path(temp) / "child.json"
@@ -45,8 +68,8 @@ class WindowsRuntimeTests(unittest.TestCase):
                      "p.with_suffix('.tmp').replace(p);time.sleep(60)")
             ready = marker.with_name("launcher-ready")
             release = marker.with_name("release")
-            owner = ("import sys,os,time,pathlib;sys.path.insert(0,sys.argv[1]);import windows_runtime as w;"
-                     "p=w.popen_job([sys.executable,'-c',sys.argv[2],sys.argv[3]], stdin=-3);"
+            owner = ("import sys,os,time,pathlib,subprocess;sys.path.insert(0,sys.argv[1]);import windows_runtime as w;"
+                     "p=w.popen_job([sys.executable,'-c',sys.argv[2],sys.argv[3]], stdin=subprocess.DEVNULL);"
                      "pathlib.Path(sys.argv[4]).write_text(str(p.pid));"
                      "\nwhile not pathlib.Path(sys.argv[5]).exists():"
                      "\n if p.poll() is not None: raise RuntimeError(f'child exited: {p.returncode}')"

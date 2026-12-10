@@ -335,7 +335,9 @@ class OpenCodeConnection:
         self._stop_requested = None
         for path in (self.runtime_dir, self.data_dir, self.runtime_dir / "config",
                      self.runtime_dir / "tmp", self.data_dir / "cache", self.data_dir / "state"):
-            path.mkdir(mode=0o700, parents=True, exist_ok=True)
+            # Python 3.13+ maps mode 0700 to an explicit Windows ACL. Let
+            # descendants inherit their private root and its sandbox grants.
+            path.mkdir(mode=0o777 if os.name == "nt" else 0o700, parents=True, exist_ok=True)
         self.config = {
             **selection["config"],
             **({"model": self.model, "agents": {agent: {"model": self.model} for agent in AGENTS}} if self.model else {}),

@@ -49,6 +49,24 @@ class LocalProvider(BaseHTTPRequestHandler):
             pass
 
 
+def windows_opencode_processes():
+    """Return native PID and birth time even for a server started by the sandbox broker."""
+    powershell = (Path(os.environ["SYSTEMROOT"]) /
+                  "System32/WindowsPowerShell/v1.0/powershell.exe")
+    query = """
+$ErrorActionPreference = 'Stop'
+$processes = @(Get-CimInstance Win32_Process -Filter "Name = 'opencode.exe'" -Property ProcessId,CreationDate |
+    ForEach-Object {
+        @{pid = [int]$_.ProcessId; birth = $_.CreationDate.ToUniversalTime().ToFileTimeUtc()}
+    })
+ConvertTo-Json -InputObject $processes -Compress
+"""
+    result = subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-Command", query],
+                            check=True, capture_output=True, text=True, encoding="utf-8", timeout=15)
+    processes = json.loads(result.stdout)
+    return {(row["pid"], row["birth"]) for row in processes}
+
+
 def verify(codex_home, project, opencode, codex):
     target = codex_home / 'external-subagent'
     state = target / 'state'
@@ -119,8 +137,11 @@ def verify(codex_home, project, opencode, codex):
             for mode in ('reply', 'resume', 'interrupt'):
                 session, parent_turn, child_turn, child, owner, relay = new_scopes()
                 provider.request_started.clear()
+                observe_windows = mode == 'interrupt' and os.name == 'nt'
                 if mode == 'interrupt':
                     provider.pause.set()
+                baseline = windows_opencode_processes() if observe_windows else set()
+                running = set()
                 command = base + ['--cwd', str(project), '--name', 'opencode-cloud-verify-' + mode,
                                   '--timeout', '120', '--sandbox', 'read-only',
                                   '--owner-scope', owner, '--relay-scope', relay]
@@ -137,6 +158,11 @@ def verify(codex_home, project, opencode, codex):
                             until = time.monotonic() + 95
                             while proc.poll() is None and time.monotonic() < until:
                                 if provider.request_started.wait(0.1):
+                                    if observe_windows:
+                                        running = windows_opencode_processes() - baseline
+                                        print(f'New OpenCode processes while the test provider is paused: {len(running)}.',
+                                              flush=True)
+                                        assert running, 'No new OpenCode process observed during the paused request'
                                     run_hook('Interrupt', session, parent_turn)
                                     break
                         output, err = proc.communicate(timeout=138)
@@ -154,6 +180,9 @@ def verify(codex_home, project, opencode, codex):
                                 line = re.sub(r"[A-Za-z0-9_-]{32,}", "[filtered]", line)
                                 print("OpenCode synthetic investigation", line[:2200], flush=True)
                         dirs = [*Path(tempfile.gettempdir()).glob("opencode-worker-runtime-*"), state / "opencode"]
+                        import hashlib
+                        namespace = hashlib.sha256(os.path.normcase(str(state.resolve())).encode()).hexdigest()[:32]
+                        dirs.append(Path(env["LOCALAPPDATA"]) / "CodexExternalSubagent/opencode" / namespace)
                         for folder in dirs:
                             if folder.exists():
                                 for log in folder.rglob("*.log"):
@@ -187,6 +216,10 @@ def verify(codex_home, project, opencode, codex):
                 else:
                     assert proc.returncode == 1 and final['type'] == 'worker.failed' and \
                         final['reason'] == 'Codex owner interrupted', (events, err)
+                    if observe_windows:
+                        remaining = windows_opencode_processes() - baseline
+                        print(f'New OpenCode processes after interrupt completed: {len(remaining)}.', flush=True)
+                        assert running and not remaining, 'OpenCode process cleanup failed or could not be observed'
                     print('Installed Interrupt hook handling stopped the active worker and confirmed cleanup.', flush=True)
                 run_hook('SubagentStop', session, child_turn, agent_id=child, agent_type=role)
                 run_hook('Stop', session, parent_turn)

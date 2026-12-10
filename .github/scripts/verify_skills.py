@@ -76,6 +76,12 @@ def verify():
             assert run(manager, "doctor", "opencode", check=False).returncode != 0, "Missing hooks went undetected"
             print("OpenCode offline Relay diagnosis passed.")
 
+        if sys.platform == "win32":
+            runtime = dest / "manage-external-subagents/assets/runtime/agents/bin"
+            subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(root / ".github/tests"),
+                            "-p", "test_windows_runtime.py", "-v"], cwd=home, check=True,
+                           env={**env, "PYTHONPATH": str(runtime)})
+
 
 if __name__ == "__main__":
     verify()

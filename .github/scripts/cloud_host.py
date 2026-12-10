@@ -141,12 +141,16 @@ def verify(binary, codex_home, project, stage):
                         raise RuntimeError("Expected rendered native agent definitions in Codex home or project")
                     thread = message("thread/start", {"cwd": str(project), "ephemeral": not getattr(LocalResponse,"require_real_scopes",False), "model": "gpt-5.4",
                                                      "approvalPolicy": "never", "sandbox": "read-only"})
-                    message("turn/start", {"threadId": thread["thread"]["id"],
+                    turn = message("turn/start", {"threadId": thread["thread"]["id"],
                                            "input": [{"type": "text", "text": "Synthetic host configuration check."}]})
+                    if after_turn_started := getattr(endpoint, "after_turn_started", None):
+                        after_turn_started(message, thread["thread"]["id"], turn["turn"]["id"])
                     try:
-                        outgoing = endpoint.requests.get(timeout=25)
+                        outgoing = endpoint.requests.get(timeout=getattr(LocalResponse, "role_timeout", 25))
                     except Empty as error:
                         raise RuntimeError("The Codex thread did not reach its local test endpoint") from error
+                    if isinstance(outgoing, BaseException):
+                        raise outgoing
                     tools = outgoing.get("tools", [])
                     available = [tool for entry in tools for tool in entry.get("tools", [entry])]
                     spawn = [tool for tool in available if tool.get("name") in {"spawn_agent", "spawn"}]

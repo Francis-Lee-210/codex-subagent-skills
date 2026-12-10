@@ -12,7 +12,7 @@ py -3 -B .\scripts\manage_relays.py install opencode --connection configured --a
 py -3 -B .\scripts\manage_relays.py doctor opencode
 ```
 
-第二条命令在用户确认预览后运行。同一个 Codex home 的新聊天中，审核已安装的 hooks，再验证一次实际派发。
+使用支持拒绝读取私有文件的 Codex Windows 沙箱（MXC 或 elevated）。安装器沿用现有沙箱设置。第二条命令在用户确认预览后运行。同一个 Codex home 的新聊天中，审核已安装的 hooks，再验证一次实际派发。
 
 ## 在 CLI 里准备连接
 

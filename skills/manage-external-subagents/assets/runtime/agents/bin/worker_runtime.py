@@ -609,7 +609,7 @@ def _owned_tree_confirmed_dead(manifest):
         return (len(known) == 1 and isinstance(root, dict)
                 and type(root.get("pid")) is int and root["pid"] > 0
                 and manifest.get("process_group_id") == root["pid"]
-                and re.fullmatch(r"win:[1-9][0-9]*", root.get("started") or "") is not None
+                and _valid_identity(root.get("started")) and root["started"].startswith("win:")
                 and windows_runtime.tree_gone(root["pid"], root["started"]))
     snapshot = ProcessTracker.snapshot()
     if not snapshot:
@@ -919,9 +919,9 @@ def _validate_runtime(record, *, backend="claude-code"):
     return runtime
 
 
-def _remove_runtime(path):
+def _remove_runtime(path, record):
     if os.name == "nt":
-        windows_runtime.remove_runtime(path)
+        windows_runtime.remove_runtime(path, Path(record["snapshot"]))
     else:
         shutil.rmtree(path)
 
@@ -1002,7 +1002,7 @@ class SessionOwnership:
                 if _matches_handle(target, identity, kind):
                     target.unlink()
             if runtime is not None:
-                _remove_runtime(runtime)
+                _remove_runtime(runtime, owner["runtime"])
             if manifest.get("status") == "active":
                 manifest.update(status="abandoned", ended_at=time.time())
             if _matches_handle(self.owner_path, owner_identity):
@@ -1056,7 +1056,7 @@ class SessionOwnership:
                 raise ValueError("control owner changed during close")
             self.remove_handles()
             if runtime is not None:
-                _remove_runtime(runtime)
+                _remove_runtime(runtime, self.owner["runtime"])
             self.owner_path.unlink()
             with self.journal.lock:
                 self.journal.manifest["cleanup_confirmed"] = True
@@ -1160,7 +1160,7 @@ def _valid_identity(value):
 
 
 def _identity_dead(pid, started, snapshot):
-    if type(pid) is not int or not _valid_identity(started):
+    if type(pid) is not int or pid <= 0 or not _valid_identity(started):
         return False
     if os.name == "nt":
         current, alive = windows_runtime.process_status(pid)

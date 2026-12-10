@@ -4,8 +4,8 @@ from ctypes import wintypes as w
 from functools import lru_cache
 import msvcrt
 import os
+from pathlib import Path
 import stat
-import shutil
 import subprocess
 import time
 
@@ -146,27 +146,36 @@ def directory(path, create=False):
         raise ValueError("private state directory expected")
 
 
-def remove_runtime(path):
+def remove_runtime(path, snapshot):
     # Bun can leave mapped DLLs and read-only binaries in its own temporary tree.
-    # Only called after the run's process job and recorded directory identity have been checked.
-    def retry_remove(function, name, error):
-        if function not in (os.unlink, os.rmdir) or getattr(error[1], "winerror", None) not in (5, 32):
-            raise error[1]
-        info = os.lstat(name)
-        if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise ValueError("runtime contains an unsafe entry")
-        if info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY:
-            os.chmod(name, stat.S_IWRITE)
+    def remove(entry, operation):
         deadline = time.monotonic() + 3
         while True:
             try:
-                function(name)
+                operation(entry)
                 return
-            except PermissionError:
-                if time.monotonic() >= deadline:
+            except PermissionError as error:
+                if error.winerror not in (5, 32) or time.monotonic() >= deadline:
                     raise
+                attributes = entry.lstat().st_file_attributes
+                if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                    raise ValueError("runtime contains an unsafe entry") from error
+                if attributes & stat.FILE_ATTRIBUTE_READONLY:
+                    os.chmod(entry, stat.S_IWRITE)
                 time.sleep(0.05)
-    shutil.rmtree(path, onerror=retry_remove)
+
+    # Keep the recorded marker until all other entries have been removed. A mapped
+    # DLL may outlive this attempt; a later owner must be able to verify and retry.
+    for current, dirs, files in os.walk(path, topdown=False):
+        parent = Path(current)
+        for name in files:
+            entry = parent / name
+            if entry != snapshot:
+                remove(entry, os.unlink)
+        for name in dirs:
+            remove(parent / name, os.rmdir)
+    remove(snapshot, os.unlink)
+    remove(path, os.rmdir)
 
 
 def open_private_fd(path, flags, mode=0o600):

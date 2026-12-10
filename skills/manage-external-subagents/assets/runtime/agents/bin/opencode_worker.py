@@ -33,6 +33,10 @@ def sandbox_command(command, cwd, state_dir, runtime_dir, data_dir, mode, launch
     fs = {":root": "read", str(runtime_dir): "write", str(data_dir): "write",
           str(state_dir / "control_tokens"): "deny", str(state_dir / "events"): "deny",
           str(state_dir / "codex-lifecycle"): "deny"}
+    if os.name == "nt":
+        # The native Windows backend maps explicit project paths into its
+        # filesystem policy. A readable root alone need not grant directory traversal.
+        fs.setdefault(str(cwd), "read")
     if mode == "workspace-write":
         fs[str(cwd)] = "write"
         for name in (".git", ".codex", ".agents", ".opencode"):
@@ -281,13 +285,34 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
         else:
             saved = None
             record = runtime.create_record(state_dir, session_id, cwd, "pending", backend=BACKEND)
-        persistent = state_dir / "opencode"
+        if os.name == "nt":
+            # Codex protects its own home even from explicit writable-root
+            # requests. Keep native session data under the current Windows
+            # account, separated by Relay installation and session.
+            import windows_runtime
+            user_data = os.environ.get("LOCALAPPDATA")
+            if not user_data or not Path(user_data).is_absolute():
+                raise ValueError("A native Windows LOCALAPPDATA directory is required for OpenCode sessions")
+            base = Path(user_data) / "CodexExternalSubagent"
+            runtime.ensure_private_directory(base)
+            persistent = base / "opencode"
+            runtime.ensure_private_directory(persistent)
+            persistent /= runtime.digest(os.path.normcase(str(state_dir)))[:32]
+        else:
+            persistent = state_dir / "opencode"
         runtime.ensure_private_directory(persistent)
         data_dir = persistent / session_id
-        if resume:
+        if os.name == "nt" and resume:
+            data_info = windows_runtime.owned_path(data_dir, after_sandbox=True)
+            if (not stat.S_ISDIR(data_info.st_mode)
+                    or saved.get("native_data_directory_id") != [data_info.st_dev, data_info.st_ino]):
+                raise ValueError("Windows OpenCode session data does not match its saved directory")
+        elif resume:
             runtime._existing_private_directory(data_dir)
         else:
             runtime.ensure_private_directory(data_dir)
+            if os.name == "nt":
+                data_info = windows_runtime.owned_path(data_dir)
         runtime_dir = runtime.make_temp_runtime("opencode-worker-runtime-")
         marker = runtime_dir / "owner.json"
         runtime._write_private_json(marker, {"session_id": session_id, "backend": BACKEND})
@@ -337,6 +362,8 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
         runtime._write_private_json(journal.meta_path, journal.manifest)
         value = saved or runtime.session_record(session_id, cwd, client.model, backend=BACKEND)
         value.update(model=client.model, native_session_id=session["id"])
+        if os.name == "nt":
+            value["native_data_directory_id"] = [data_info.st_dev, data_info.st_ino]
         # check_record intentionally returns a read-only locked handle. Keep that
         # lock while updating the same private record through a writable handle.
         with runtime._open_private(state_dir / (session_id + ".json"), "r+") as writable:

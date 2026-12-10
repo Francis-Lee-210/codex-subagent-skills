@@ -56,6 +56,9 @@ class DispatchResponse(cloud_host.LocalResponse):
         for event, payload in events:
             self.wfile.write(f"event: {event}\ndata: {json.dumps({'type': event, **payload})}\n\n".encode("utf-8"))
 
+    def complete_child(self, request, model):
+        self.respond(model, finish(RETURN_MARKER))
+
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         model = request["model"]
@@ -79,7 +82,7 @@ class DispatchResponse(cloud_host.LocalResponse):
                     raise RuntimeError("The actual host did not bind this subagent to two lifecycle scopes")
                 print("Real SubagentStart delivered parent and child lifecycle scope IDs.", flush=True)
             self.server.child = request
-            self.respond(model, finish(RETURN_MARKER))
+            self.complete_child(request, model)
             return
         inputs = request.get("input", [])
         if RETURN_MARKER in json.dumps(inputs):
@@ -96,8 +99,8 @@ class DispatchResponse(cloud_host.LocalResponse):
         targets = result.get("agent_id") or result.get("task_name") or result.get("agent_name")
         if targets is None:
             raise RuntimeError(f"Cannot route wait_agent using {result}")
-        self.respond(model, function_call(request, {"wait_agent", "wait"}, WAIT_CALL,
-                                          {"targets": [targets], "ids": [targets], "timeout_ms": 5000}))
+        self.respond(model, function_call(request, {"wait_agent", "wait"}, WAIT_CALL + uuid4().hex,
+                                          {"targets": [targets], "ids": [targets], "timeout_ms": getattr(self, "wait_ms", 5000)}))
 
 
 class DispatchServer(cloud_host.ThreadingHTTPServer):
