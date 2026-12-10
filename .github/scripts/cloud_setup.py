@@ -169,6 +169,10 @@ if __name__ == "__main__":
         sys.exit(external())
     elif action == "host":
         observe(sys.argv[2])
+    elif action == "native-dispatch":
+        binary = json.loads(BIN_FILE.read_text())["codex"]
+        subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("role_dispatch_probe.py").resolve()),
+                        binary, str(CODEX_HOME), str(PROJECT)], cwd=PROJECT, check=True, timeout=125)
     elif action == "dispatch":
         bins = json.loads(BIN_FILE.read_text())
         run(sys.executable, "-B", Path(__file__).with_name("cloud_relay.py"), "--codex-home", CODEX_HOME,

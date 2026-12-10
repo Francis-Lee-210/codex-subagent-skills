@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from queue import Empty, Queue
 import subprocess
+import signal
 from threading import Thread
 import tomllib
 
@@ -84,7 +85,7 @@ def verify(binary, codex_home, project, stage):
                 "app-server"]
         with (fixture_home / f"codex-{stage}-stderr.log").open("w+", encoding="utf-8") as log:
             server = subprocess.Popen(argv, cwd=project, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                      stderr=log, text=True, encoding="utf-8", bufsize=1)
+                                      stderr=log, text=True, encoding="utf-8", bufsize=1, start_new_session=os.name != "nt")
             output = Queue()
 
             def read_stdout():
@@ -92,7 +93,8 @@ def verify(binary, codex_home, project, stage):
                     output.put(json.loads(line))
                 output.put(None)
 
-            Thread(target=read_stdout, daemon=True).start()
+            reader = Thread(target=read_stdout, daemon=True)
+            reader.start()
             next_id = 0
 
             def message(method, params=None, request=True):
@@ -165,9 +167,19 @@ def verify(binary, codex_home, project, stage):
                 print("Codex probe stderr:", log.read()[-3500:], flush=True)
                 raise
             finally:
-                server.terminate()
-                server.communicate(timeout=10)
+                # One reader owns stdout. Closing stdin lets the CLI and its app-server exit together.
+                server.stdin.close()
+                try:
+                    server.wait(timeout=6)
+                except subprocess.TimeoutExpired:
+                    if os.name == "nt":
+                        subprocess.run(["taskkill", "/PID", str(server.pid), "/T", "/F"], capture_output=True)
+                    else:
+                        os.killpg(server.pid, signal.SIGTERM)
+                    server.wait(timeout=8)
                 endpoint.shutdown()
+                worker.join(timeout=5)
+                reader.join(timeout=5)
 
 
 if __name__ == "__main__":

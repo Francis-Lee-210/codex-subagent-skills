@@ -43,6 +43,9 @@ jobs:
       - name: Check actual role discovery in a fresh Codex host
         if: ${{ !cancelled() && steps.native.outcome == 'success' }}
         run: python -B .github/scripts/cloud_setup.py host native
+      - name: Delegate a task to an actual economy role and receive its synthetic result
+        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
+        run: python -B .github/scripts/cloud_setup.py native-dispatch
       - name: Install external Relay and its command hooks
         id: relay
         if: ${{ !cancelled() && steps.native.outcome == 'success' }}
