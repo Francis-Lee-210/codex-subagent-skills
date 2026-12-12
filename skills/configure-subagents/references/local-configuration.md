@@ -8,18 +8,23 @@
 
 ## 应用已选方案
 
-在 Skill 目录运行命令可以获得一套起始角色。脚本需要 Python 3.11 或以上，只输出 JSON，`native_roles` 中每个值是一份可直接使用的 TOML，`relay_defaults` 是适用于已选 Relay 的两个字段。
+在 Skill 目录用 Python 3.11 或更高版本预览方案。脚本只输出 JSON，不写入配置。选择 `economy`、`balanced` 或 `capability`，仅在用户选择 Terra 时加 `--include-terra`。
 
 ```sh
-python3 -B scripts/render_roles.py --profile economy
-python3 -B scripts/render_roles.py --profile capability
+python3 -B scripts/render_roles.py --profile balanced
+python3 -B scripts/render_roles.py --profile capability --include-terra
 ```
 
-Windows PowerShell 中，在该 Skill 目录运行 `py -3 --version` 确认 Python 为 3.11 或以上，再运行 `py -3 .\scripts\render_roles.py --profile economy` 或 `py -3 .\scripts\render_roles.py --profile capability`。这只生成供 Codex 使用的 TOML 文本；Windows 原生角色目录是 `%USERPROFILE%\.codex\agents\`，项目角色目录是项目的 `.codex\agents\`。Windows 原生 OpenCode Relay 的安装与运行由 `manage-external-subagents` 管理。
+Windows PowerShell 可用 `py -3 .\scripts\render_roles.py --profile balanced`。原生 Windows 的用户角色目录是 `%USERPROFILE%\.codex\agents\`，项目角色目录是 `.codex\agents\`。
+
+- `native_roles` 是各角色的 TOML。默认三个核心角色，未选择可选角色时不删除已安装的 Terra。
+- `routing` 是主 Agent 的[分派与交接规则](routing.md)。用实际角色名替换模板里的默认名称。配置整套分工时，合并到相应作用范围内生效的 `AGENTS.md`、`AGENTS.override.md` 或它已引用的分工文件。更新原分工段落，避免保留相互矛盾的旧规则或重复追加。用户只改模型时保留现有分工。
+- `main_suggestion` 仅供推荐。仅在用户明确要求更换主模型或思考档时调整对应设置。
+- `relay_defaults` 只适用于用户选中的 Codex 侧 Relay。
 
 - **创建角色时**，将用户选定的 TOML 写入对应作用范围的 `agents/` 目录，并按实际可用模型调整。已有同职责角色时复用。当前配置禁用了原生子代理时，仅在用户选择启用子代理且对应设置层允许时修改开关。[Codex 自定义角色](https://developers.openai.com/codex/subagents)
 - **修改一个角色或切换预设时**，在现有角色的有效文件做局部补丁。纯模型切换只改 `model` 和 `model_reasoning_effort` 中需要变动的字段。保留描述、指令、工具权限、MCP、供应商、未知字段和注释。写入前按解析后的 TOML 比较差异，避免整表重新序列化。若发现显式自定义设置与选中的预设冲突，先说清将改哪项，再用已有授权处理或向用户确认这一项。
-- **调整任务分配时**，在对应 `AGENTS.md` 的现有分工段落做局部更新。提醒主 agent 先遵循明确指定的子代理或模型，再按工具及职责选择。将易验证的短任务交给轻量角色，将需要操作浏览器或桌面的任务交给有 Computer Use 权限的角色，将常规工程交给通用角色，将难定位或高代价问题交给专家。已经接入并获授权的外部 CLI 也可承担适合独立委派的任务。用户要求持久采用整套分工且当前没有路由说明时，在相同作用范围的有效指令文件里添加一段简短规则，用实际创建的角色名。仅调整某个角色的模型时沿用原有分工。
+- **升级已有分工时**，将执行角色模板中的交接要求合入原有指令，保留用户额外限制和自定义职责。核对主 Agent 的接手条件及原有默认 CLI，遇到工具或权限问题不得通过改派绕过。用户只请求调整路由时保留原模型和思考强度。
 - **修改 Relay 自身的模型和思考强度时**，保留角色名、运行命令、手册和生命周期指令。已安装且在所选范围内的 Relay 才应用 `relay_defaults`。由 `manage-external-subagents` 维护外部执行模型、API、CLI 路径、hooks 和运行状态。
 
 如果同时修改几份文件，先解析并检查全部候选内容。保留这次局部编辑可恢复所需的原值，并按目标作用范围写入。若发生部分写入，核对已写入的内容，只恢复本次具体改动或明确报告剩余变动。遇到平台写入限制时按当前环境审批机制处理。

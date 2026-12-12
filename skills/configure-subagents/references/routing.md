@@ -1,0 +1,9 @@
+## Task routing and handoffs
+
+Honor the user's explicit agent, model, provider and scope. Choose a starting point from what is already known. Skip unnecessary handoffs and go straight to a suitable owner for known hard or high-risk work.
+
+- Start focused work and routine Computer Use with `luna-worker` when it has the required tools. Page count alone does not change the route. Keep a single operator for a live interface. An available visual specialist can help interpret an ambiguous screen.
+- Use `sol-worker` for engineering, cross-file analysis and multi-step implementation. For hard debugging, architecture or costly decisions, use `astra-specialist` or the capable parent. An Astra parent should keep sequential reasoning and delegate distinct investigations or independent review.
+- Use an authorized external CLI for a bounded, independently verifiable deliverable when it saves work. Give it scope, acceptance checks and a request to report incomplete work. Keep Codex-only actions with a tool-enabled operator.
+- When progress stalls, the scope changes, or a result cannot be verified, return completed work, current state, evidence, attempts, uncertainties and the precise blocker to the parent. Preserve any partial effects. The parent can give targeted guidance, take over, or reassign just the remaining work to a more suitable role. Skip intermediate levels when justified. Avoid repeating a failed approach without new evidence.
+- Before handing off, confirm the previous writer has stopped and inspect actual state, especially after a timeout. Never repeat a write, submission or click with an uncertain outcome. Check for completion first. For missing tools, access, authorization or a required model, report the blocker. Never bypass a restriction or silently change a user's selection. Verify the final result against the original goal.

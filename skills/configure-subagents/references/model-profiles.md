@@ -1,28 +1,31 @@
 # 模型特点与预设
 
-## 按任务选择
+[English](model-profiles.en.md) · **简体中文**
 
-| 模型 | 适合的工作 | 思考强度建议 |
-| --- | --- | --- |
-| GPT-6 Luna | 高频、范围窄、结果容易核对的工作，例如取字段、做一处修改、转达 Relay 指令 | 日常可从 `medium` 开始。任务范围明确但判断步骤较多时再提高。 |
-| GPT-6.1 Terra | 视觉判断与 Computer Use，例如定位界面控件、操作桌面或浏览器、核对截图 | 常规操作从 `medium` 开始。遇到多个页面、状态变化或较多视觉歧义时可升到 `high`。 |
-| GPT-6.2 Sol | 通用工程与多步骤任务，例如实现功能、跨文件修复、验证测试、复杂界面流程 | 常规用 `medium`。依赖较多、难度一时不清楚时可用 `high` 或 `xhigh`。 |
-| GPT-6.3 Astra | 难定位的故障、跨模块架构、长推理链和错误代价高的决策 | 按真正的难度提高思考档。能力优先预设用 `max` 给专家角色，日常任务仍可分给更合适的角色。 |
+## 决定起点，按实际进展调整
 
-复杂 Computer Use 可以由 Sol 或 Astra 规划，实际操作交给有相应工具的内部角色。若当前 Codex 子代理不具备该工具，由有能力的主聊天完成操作并提供结果。模型能理解截图和客户端能操作界面是两项独立条件。模型特点参考 [OpenAI 模型选择指南](https://developers.openai.com/api/docs/guides/model-selection)。
+- **GPT-6 Luna** 负责范围明确、容易验证的任务。三套预设都用 `max`，包括常规 Computer Use。例子是从多页订单中核对同一字段。点击或输入前确认工具可用，操作后核对界面。只看截图和控制桌面需要的能力不同。
+- **GPT-6.2 Sol** 负责普通工程、多步骤实现和跨文件分析。例如把复现出来的表单错误定位到代码、修复并跑测试。
+- **GPT-6.3 Astra** 适合疑难故障、架构和高代价判断。已知的高风险任务可以直接从这里开始。主模型已是 Astra 时，让它保留连续推理，按需分出独立排查或复核任务。
+- **GPT-6.1 Terra** 是可选的视觉专员，适合经常需要解释密集图表或歧义界面的用户。没有 Terra 时，交由有相应能力的主 Agent 或其他角色处理。
 
-## 两套起始预设
+[分派与交接规则](routing.md)适用于所有预设。Luna 无法判断一项设置是否保存时，先交回已点击的控件、当前页面和证据。主 Agent 可以指导它只读核对，也可以只交接未解决的问题。Sol 的修复遇到跨模块冲突、外部 CLI 超时留下部分修改时，也要先检查现状，避免重复操作。禁止通过换模型或换 CLI 绕过权限和用户的明确选择。
 
-| 职责 | 省额度 `economy` · Plus 推荐 | 能力优先 `capability` · Pro 推荐 |
-| --- | --- | --- |
-| 简单、容易验收的任务 | GPT-6 Luna · `medium` | GPT-6.2 Sol · `max` |
-| Computer Use、截图理解 | GPT-6.1 Terra · `medium` | GPT-6.1 Terra · `high`，复杂操作可按工具权限选 GPT-6.2 Sol · `high` |
-| 常规工程实现 | GPT-6.2 Sol · `medium` | GPT-6.2 Sol · `xhigh` |
-| 难题与高代价判断 | GPT-6.2 Sol · `high`，可为本次任务选 Astra | GPT-6.3 Astra · `max` |
-| 已接入的外部 CLI 的 Codex 侧 Relay | GPT-6 Luna · `medium` | GPT-6.2 Sol · `medium` |
+## 三套起始预设
 
-预设的模型和思考档可在 [预设数据](../assets/profiles.toml) 查到。角色名是稳定标识，例如 `luna-worker` 在能力优先方案可以使用 Sol。已经有同职责自定义角色时，沿用现有名称和分工。
+| 职责 | 省额度 `economy` | 均衡 `balanced` | 能力优先 `capability` |
+| --- | --- | --- | --- |
+| 主模型建议（单独选择） | 6.2 Sol · high | 6.3 Astra · high | 6.3 Astra · ultra |
+| `luna-worker` 简单任务和常规 Computer Use | 6 Luna · max | 6 Luna · max | 6 Luna · max |
+| `sol-worker` 常规工程 | 6.2 Sol · medium | 6.2 Sol · high | 6.2 Sol · xhigh |
+| `astra-specialist` 难题与复核 | 6.2 Sol · high | 6.3 Astra · high | 6.3 Astra · max |
+| 可选 `computer-use-worker` 视觉专员 | 6.1 Terra · medium | 6.1 Terra · high | 6.1 Terra · high |
+| 已接入的 Codex 侧 Relay | 6 Luna · medium | 6 Luna · medium | 6 Luna · medium |
 
-Plus 可以选能力优先或只给一个难题选 Astra。Pro 可以长期用省额度预设。Business、Enterprise 和 Edu 按用户偏好、工作区实际可用的模型和管理员设置选起点。信息不足时展示两套预设，让用户按任务需求选择。使用 API Key 登录 Codex 时，按该 API 连接的模型目录和费率推荐。
+默认只创建三个核心角色。角色名标明职责，省额度版的专家使用 Sol。保留现有同职责角色的名称和自定义设置。Relay 只负责转交和回传，外部执行模型另选。[预设数据](../assets/profiles.toml)
 
-模型可见性、支持的思考强度、速度和用量随账号、客户端与工作区变化。应用前通过目标账号的模型选择器，或客户端确实可用的模型目录能力，核对模型和思考档。模型有能力但账号暂不可用时，提出满足同一任务要求的可用选择。额度紧时也可降低非关键任务的思考强度并保持 Standard 速度。单次任务的实际用量取决于上下文、工具和推理过程。费率与可用性以当前官方资料及账号显示为准。[Codex 价格和用量](https://developers.openai.com/codex/pricing) · [账号额度](https://chatgpt.com/codex/settings/usage)
+Plus 可从均衡开始，Pro 可选能力优先。额度紧时可选省额度，已有明确偏好时直接沿用。结合目标账号可用模型、思考档和工作区限制推荐。按 API 或点数付费时，核对实际费率，避免用订阅消息数推算成本。若目标模型不可用，说明限制并提出可行选择。
+
+主模型建议独立于角色配置。对需要反复验证且有明确完成条件的长任务，可建议支持的客户端使用 Persistent 模式，并提示额外用量。保留用户现有选择，除非用户要求修改。
+
+[OpenAI 模型选择指南](https://learn.chatgpt.com/docs/model-selection) · [Persistent 模式](https://learn.chatgpt.com/docs/long-running-work) · [额度与价格](https://learn.chatgpt.com/docs/pricing) · [账号用量](https://chatgpt.com/codex/settings/usage)

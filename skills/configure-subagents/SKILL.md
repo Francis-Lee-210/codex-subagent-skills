@@ -1,6 +1,6 @@
 ---
 name: configure-subagents
-description: Configure Codex subagent roles, models, reasoning effort and task routing. 查看或调整内部角色、Computer Use 和 Codex 侧 Relay，切换省额度或能力优先预设。
+description: Configure Codex subagent roles, reasoning effort, presets and handoffs. 调整内部角色、Computer Use、Codex 侧 Relay 与动态升级规则，切换省额度、均衡或能力优先预设。
 ---
 
 # 配置 Codex subagent
@@ -20,10 +20,14 @@ description: Configure Codex subagent roles, models, reasoning effort and task r
 
 For an English-language setup, use the [English model and preset guide](references/model-profiles.en.md) to explain the proposed roles in the user's language.
 
-把 Computer Use 作为工具需求单列。处理界面、浏览器或截图的角色须实际能使用所需 Codex 工具。只需看截图时可用支持视觉的角色，实际点击、输入或滚动时检查工具权限。把较轻量的推理设置用于熟悉、易核对的步骤，复杂任务再提高。套餐提示用于推荐起点，用户可自由切换预设或单独调整任一角色。
+## 把分工写到主 Agent 和执行角色两端
+
+初始化整套分工或更新分级时，把[动态分派规则](references/routing.md)合入生效的主 Agent 指令，按已安装角色名称和授权范围调整。同时让执行角色知道何时停止、如何回交进度和证据。常规 Computer Use 和简单任务共用 Luna Max，点击或输入前核对实际工具。默认三角色，只有用户选择视觉专员时才新增 Terra。保留已有的自定义角色。
+
+初次派发只决定起点。遇到停滞、范围扩大或结果无法验证时，主 Agent 核对已发生的操作，指导原执行者、接手或只改派未完成部分。可直接跳到适合的角色。能力升级不能绕过权限、改变用户点名的选择或扩大外部数据授权。切换预设不自动改变主模型和运行模式。
 
 ## 找到实际配置，再应用和验证
 
-根据本机配置与验证说明，找到当前客户端、项目和配置方案实际使用的角色定义。源模板、文件中的值和会话加载的值分别记录。创建省额度或能力优先起始角色时，运行随附的脚本生成候选内容。[本机配置与验证](references/local-configuration.md)
+根据[本机配置与验证](references/local-configuration.md)找到实际使用的角色和主 Agent 指令，运行随附脚本预览选定方案。区分源模板、文件值和当前会话已加载的值。
 
 仅应用用户已授权的角色、字段和作用范围。用最小差异修改对应 TOML 和已有任务分配规则，保留无关字段、自定义角色及原有 CLI 连接设置。套用文件后先核对解析和差异，再检查新会话实际加载的角色。报告已经验证的配置、运行验证结果及仍待确认的工具能力。

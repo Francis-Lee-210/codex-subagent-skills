@@ -2,29 +2,30 @@
 
 **English** · [简体中文](model-profiles.md)
 
-## Match the model to the task
+## Pick a starting point and adapt to evidence
 
-| Model | Suitable work | Reasoning effort |
-| --- | --- | --- |
-| GPT-6 Luna | Frequent, narrow tasks with easily checked results, such as extracting fields, making a focused edit, or relaying instructions | Start at `medium` for routine work. Raise the effort when a bounded task requires more judgment. |
-| GPT-6.1 Terra | Visual judgment and Computer Use, such as finding interface elements, operating a desktop or browser, and checking screenshots | Start at `medium`. Try `high` when the task spans several pages or involves ambiguous visual states. |
-| GPT-6.2 Sol | General engineering and multi-step work, such as implementing a feature, fixing a problem across files, verifying tests, or planning a complex interface workflow | Start at `medium`. Try `high` or `xhigh` for more dependencies or unclear difficulty. |
-| GPT-6.3 Astra | Hard-to-locate faults, cross-module architecture, long chains of reasoning, and decisions with a high cost of error | Match the effort to the difficulty. The capability preset assigns `max` to the specialist role. |
+- **GPT-6 Luna** handles focused, verifiable work at `max` in every preset. Start routine Computer Use here, even when checking the same field across many pages. Confirm the operator has the tools to act and verify the outcome. Reading a screenshot and controlling an app require different capabilities.
+- **GPT-6.2 Sol** handles engineering, multi-step implementation and cross-file analysis. For example, trace a reproducible form bug to its source, fix it and run the tests.
+- **GPT-6.3 Astra** suits difficult debugging, architecture and high-cost decisions. Start here for known high-risk work. An Astra parent can keep sequential reasoning and delegate parallel investigations or independent review.
+- **GPT-6.1 Terra** is an optional visual specialist for frequent work with dense charts or ambiguous screens. A capable parent or another available role can help when Terra is absent.
 
-Sol or Astra can plan complex Computer Use tasks. Interface actions require a role with access to the relevant tool, and the main chat can perform those actions when it has access. Screenshot understanding and interface control have separate requirements. [OpenAI model selection guide](https://developers.openai.com/api/docs/guides/model-selection)
+The [handoff rules](routing.md) apply across presets. If Luna cannot confirm that a setting was saved, it reports the action, screen state and evidence. The parent can suggest a read-only check or hand off the unresolved question. Check actual state when a Sol fix reveals a wider conflict or an external CLI times out after partial edits. Preserve permissions and explicit user choices throughout.
 
-## Two starting presets
+## Three starting presets
 
-| Role | Economy `economy` · suggested for Plus | Capability `capability` · suggested for Pro |
-| --- | --- | --- |
-| Simple work with easily checked results | GPT-6 Luna · `medium` | GPT-6.2 Sol · `max` |
-| Computer Use and screenshot understanding | GPT-6.1 Terra · `medium` | GPT-6.1 Terra · `high`. For complex work, GPT-6.2 Sol · `high` is an option if the role has tool access. |
-| General engineering | GPT-6.2 Sol · `medium` | GPT-6.2 Sol · `xhigh` |
-| Difficult work and high-cost decisions | GPT-6.2 Sol · `high`. Astra is an option for a specific task. | GPT-6.3 Astra · `max` |
-| Codex-side Relay for a connected external CLI | GPT-6 Luna · `medium` | GPT-6.2 Sol · `medium` |
+| Responsibility | Economy `economy` | Balanced `balanced` | Capability `capability` |
+| --- | --- | --- | --- |
+| Main model suggestion, chosen separately | 6.2 Sol · high | 6.3 Astra · high | 6.3 Astra · ultra |
+| `luna-worker` focused work and routine Computer Use | 6 Luna · max | 6 Luna · max | 6 Luna · max |
+| `sol-worker` general engineering | 6.2 Sol · medium | 6.2 Sol · high | 6.2 Sol · xhigh |
+| `astra-specialist` hard problems and review | 6.2 Sol · high | 6.3 Astra · high | 6.3 Astra · max |
+| Optional `computer-use-worker` visual specialist | 6.1 Terra · medium | 6.1 Terra · high | 6.1 Terra · high |
+| Codex-side Relay for an existing connection | 6 Luna · medium | 6 Luna · medium | 6 Luna · medium |
 
-Role names stay stable when you change presets. For example, `luna-worker` uses Sol in the capability preset. If you already have a custom role with the same responsibilities, keep its name and routing. [Preset values](../assets/profiles.toml)
+Only the three core roles are created by default. Names identify responsibilities, so the specialist runs Sol in Economy. Reuse existing role names and customizations. The CLI selects its execution model independently of its Relay. [Preset values](../assets/profiles.toml)
 
-Choose either preset on Plus or Pro, or adjust individual roles. For Business, Enterprise, or Edu, check the workspace's models and administrator settings alongside your preferences. If you sign into Codex with an API key, use the model catalog and rates for that API connection.
+Try Balanced on Plus, Capability on Pro, or Economy when quota is tight. Honor existing preferences. Check available models, reasoning levels and workspace limits. For API and credit billing, use actual rates rather than subscription message estimates. If a requested model is unavailable, explain the limitation and offer a supported option.
 
-Model availability, reasoning levels, speed, and usage can vary by account, client, and workspace. Check the model picker or an available model catalog before applying a preset. If a model or effort level is unavailable, choose a supported setting that fits the task. To conserve quota, lower the reasoning effort for noncritical work and use Standard speed. Actual usage depends on the context, tools, and reasoning in each run. [Codex pricing and usage](https://developers.openai.com/codex/pricing) · [Account usage](https://chatgpt.com/codex/settings/usage)
+Choose the main model separately. For long, iterative tasks with clear acceptance criteria, suggest Persistent mode if available and explain that it may increase usage. Keep current settings unless the user requests a change.
+
+[OpenAI model selection](https://learn.chatgpt.com/docs/model-selection) · [Persistent mode](https://learn.chatgpt.com/docs/long-running-work) · [Pricing](https://learn.chatgpt.com/docs/pricing) · [Account usage](https://chatgpt.com/codex/settings/usage)

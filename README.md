@@ -2,24 +2,28 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Give quick checks, browser work, and difficult debugging their own Codex subagents. Choose a model and reasoning level for each role, then let Codex route work by task. Delegate to OpenCode on native Windows or macOS and follow its progress in Codex. macOS also supports Claude Code and Antigravity.
+Start routine checks and browser work with Luna Max, assign ordinary engineering to Sol, and bring in a specialist when the evidence calls for one. Codex can hand off the unfinished work without starting over. Delegate to OpenCode on native Windows or macOS and follow its progress in Codex. macOS also supports Claude Code and Antigravity.
 
 ## What it looks like
 
-Say a form submits correctly on desktop and fails on mobile. The main Codex chat acts as the orchestrator. It keeps the task and acceptance criteria, sends independent checks to the roles best suited to them, and uses their evidence to scope the fix.
+Say a form submits correctly on desktop and fails on mobile. The main Codex chat keeps the goal and acceptance criteria, sends out checks that can run independently, and adjusts the assignment as it learns more.
 
 ```mermaid
 flowchart TD
     A["Main Codex chat<br/>Scope the mobile form bug"]
-    A --> B["Luna<br/>Find the failing test and relevant logs"]
-    A --> C["Terra with Computer Use<br/>Reproduce in the browser"]
-    B --> D["Main Codex chat<br/>Compare the evidence"]
+    A --> B["Luna Max<br/>Find the failing test and relevant logs"]
+    A --> C["Luna Max with Computer Use access<br/>Try to reproduce in the browser"]
+    B --> D["Main Codex chat<br/>Combine findings and any blockers"]
     C --> D
     D --> E["Sol<br/>Implement and test the fix"]
-    E --> F["Main Codex chat<br/>Verify the fix and report the result"]
+    E -->|Root cause still unclear| F["Main chat or specialist<br/>Investigate with the evidence collected"]
+    E -->|Fix verified| G["Main Codex chat<br/>Report the result"]
+    F --> G
 ```
 
-The final report brings the reproduction steps, the code change, and the tests run into one place. If the cause spans several modules, the main chat can bring in a specialist. It can also send a self-contained check to an installed Relay using a provider you authorize and review the findings when they return.
+The first assignment is a starting point. If a worker gets stuck, finds wider impact, or cannot verify its result, it reports its progress, evidence, and current state. The main chat can give more direction or hand over the remaining work. For a browser task, share the current page and what has already been submitted so the next worker avoids repeating an action. If the main model is Astra, it can handle difficult sequential work directly and call a specialist for independent review or work that can run in parallel.
+
+Follow the user's explicit model or role choice and check tool access before assigning work. Use an external Relay for a self-contained task with a verifiable result once the CLI is configured and its use is authorized. If the Relay fails, the main chat reviews its progress and decides how to continue within the existing permissions.
 
 Running routine checks on a lighter model or at lower reasoning effort can reduce quota consumption. Luna can return the failing assertion and its file and line, so later rounds in the main chat carry only the relevant evidence. Parallel checks can shorten elapsed time. Each handoff adds context and coordination work, so total token use, cost, and time depend on how the task is split. [Codex subagent guidance](https://developers.openai.com/codex/subagents)
 
@@ -27,7 +31,7 @@ Running routine checks on a lighter model or at lower reasoning effort can reduc
 
 The setup skill offers to install or complete any companion skills from its bundled archive after you approve. Role presets and Relay management scripts use Python 3.11 or later.
 
-Repair adds missing files to an existing companion folder and preserves files that are already there. It does not update those existing files. To upgrade, download the latest package, compare each installed Skill folder with its new counterpart, and merge the changes you want. If you already use Astra, ask `$configure-subagents` to switch that role to `gpt-6.3-astra` and keep its current reasoning effort. After updating the external-management Skill, use its preview to review an OpenCode Relay update. It retains the selected connection, model, reasoning effort, and sandbox mode. If the managed role was locally edited, the manager reports the conflict. Compare and preserve any local worker edits before applying the runtime update.
+Repair adds missing files and preserves existing files. To upgrade, download the latest package, compare each installed Skill folder with its new counterpart, and merge the changes you want. Then use `$configure-subagents` to review your preset and apply the new routing rules. Keep any custom roles you still use. After updating the external-management Skill, use its preview to review an OpenCode Relay update. It retains the selected connection, model, reasoning effort, and sandbox mode. If the managed role was locally edited, the manager reports the conflict. Compare and preserve any local worker edits before applying the runtime update.
 
 ### Personal installation from Codex
 
@@ -40,7 +44,7 @@ $skill-installer Install setup-subagents from https://github.com/Francis-Lee-210
 Once the installer confirms success, open a new Codex chat in your project and try this prompt.
 
 ```text
-$setup-subagents Set up this project with the economy preset. Use a Computer Use role for browser work. Show me the proposed roles before changing anything.
+$setup-subagents Show me the balanced preset for this project. Start routine browser work with Luna Max when it has Computer Use access. Show me the proposed changes before applying them.
 ```
 
 ### Manual installation
@@ -56,10 +60,10 @@ Copy all three folders under `skills/` if you want every entry point available i
 | Skill | What it does |
 | --- | --- |
 | [`$setup-subagents`](skills/setup-subagents/SKILL.md) | Recommends a split by task, available models, tool access, and how you want to use your quota. Configure at project or personal scope. |
-| [`$configure-subagents`](skills/configure-subagents/SKILL.md) | Change roles, models, reasoning levels, or routing rules. Start with the economy or capability preset and adjust individual roles. |
+| [`$configure-subagents`](skills/configure-subagents/SKILL.md) | Change roles, models, reasoning levels, or routing rules. Start with economy, balanced, or capability and adjust individual roles. |
 | [`$manage-external-subagents`](skills/manage-external-subagents/SKILL.md) | Connect OpenCode on native Windows or macOS, manage other supported macOS CLIs, and diagnose or update an installation. |
 
-Model availability and reasoning levels depend on your Codex account and workspace. Browser and desktop actions also require a role with Computer Use access. [Role presets](skills/configure-subagents/references/model-profiles.en.md)
+All three presets create Luna, Sol, and specialist roles. Luna Max covers routine tasks, including browser and desktop work when the tools are available. A Terra role is optional for work that regularly needs visual judgment. Start with balanced on Plus, economy when quota is tight, or capability on Pro when you want more reasoning on engineering and specialist work. Check which models and reasoning levels your account actually offers. Each preset suggests a main model, which you can choose separately. Consider Persistent mode for a long task with clear acceptance criteria if your client supports it. [Role presets](skills/configure-subagents/references/model-profiles.en.md)
 
 ### Native Windows OpenCode setup
 
@@ -76,7 +80,7 @@ When Codex installs the five hooks, review and trust them in the Codex hooks int
 ## Example prompts
 
 ```text
-$configure-subagents Keep my existing roles. Show me how to lower the reasoning level for routine checks while keeping the debugging role on a higher level.
+$configure-subagents Keep my existing roles. Add a rule for Luna to hand over its findings when a routine check turns into a harder investigation. Show me the change first.
 $manage-external-subagents Connect my existing OpenCode configuration and verify the provider and model with a small read-only test.
 ```
 

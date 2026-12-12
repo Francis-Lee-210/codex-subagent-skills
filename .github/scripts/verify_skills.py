@@ -59,13 +59,19 @@ def verify():
 
         roles = tomllib.loads((native / "assets/native-roles.toml").read_text(encoding="utf-8"))
         profiles = tomllib.loads((native / "assets/profiles.toml").read_text(encoding="utf-8"))
-        for profile in ("economy", "capability"):
-            output = json.loads(run(renderer, "--profile", profile).stdout)
-            assert output["native_roles"].keys() == roles.keys()
-            for name, role in output["native_roles"].items():
-                assert tomllib.loads(role) == {"name": name, **profiles[profile][name], **roles[name]}
-            assert output["relay_defaults"] == profiles[profile]["relay"]
-        print("Both native role presets passed.", flush=True)
+        core_roles = {"luna-worker", "sol-worker", "astra-specialist"}
+        for profile in ("economy", "balanced", "capability"):
+            for terra_options in ([], ["--include-terra"]):
+                output = json.loads(run(renderer, "--profile", profile, *terra_options).stdout)
+                assert output["routing"] == (native / "references/routing.md").read_text(encoding="utf-8")
+                expected_roles = core_roles | {"computer-use-worker"} if terra_options else core_roles
+                assert output["native_roles"].keys() == expected_roles
+                for name, role in output["native_roles"].items():
+                    assert tomllib.loads(role) == {"name": name, **profiles[profile][name], **roles[name]}
+                assert output["relay_defaults"] == profiles[profile]["relay"]
+                assert output["main_suggestion"] == profiles[profile]["main"]
+        assert not config.exists(), "Rendering presets wrote to the Codex home"
+        print("Three native role presets and optional Terra passed.", flush=True)
 
         if sys.platform in ("darwin", "win32"):
             manager = dest / "manage-external-subagents/scripts/manage_relays.py"
