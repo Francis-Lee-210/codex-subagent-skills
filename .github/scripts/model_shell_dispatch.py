@@ -70,13 +70,20 @@ def local_model(root, env):
                      "f15d02e8e51a5c6f9448b972819acfa66aee4d8bb7d881a8b8ba3d90da08ef09")
     model = model.replace(root / model.name)
 
+    # Keep CPU/OpenMP concurrency explicit in the disposable hosted VM.
+    cpu_env = {k: v for k, v in env.items() if k in {"SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP"}}
+    cpu_env.update(OMP_NUM_THREADS="1", OMP_DYNAMIC="FALSE", KMP_AFFINITY="disabled")
+
     def infer(prompt):
         result = subprocess.run(
             [binary_dir / "llama-completion.exe", "--offline", "-m", model, "--no-conversation",
              "--simple-io", "--color", "off", "--no-display-prompt", "-c", "2048", "-n", "144",
-             "--temp", "0", "-p", prompt], cwd=binary_dir,
-            env={k: v for k, v in env.items() if k in {"SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP"}},
-            stdin=subprocess.DEVNULL, capture_output=True, timeout=180, check=True)
+             "-t", "1", "-tb", "1", "--no-warmup", "--temp", "0", "-p", prompt], cwd=binary_dir,
+            env=cpu_env, stdin=subprocess.DEVNULL, capture_output=True, timeout=180)
+        if result.returncode:
+            print("llama-completion exit", hex(result.returncode), "stderr tail",
+                  result.stderr[-1300:].decode("utf-8", errors="replace"), flush=True)
+            raise RuntimeError("Local model exited unsuccessfully. No further shell commands may be issued.")
         # b13171 tools/completion/completion.cpp emits this footer only on an end-of-generation token.
         # Reject truncated output. Remove only the CLI framing, never repair or extract a command.
         output = result.stdout.decode("utf-8").replace("\r\n", "\n")
