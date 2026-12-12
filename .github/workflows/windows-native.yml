@@ -51,3 +51,10 @@ jobs:
       - name: Codex parent interrupt and process cleanup
         if: always() && steps.install.outcome == 'success'
         run: python -B .github/scripts/cloud_setup.py host-worker interrupt
+      - name: Verify shell bridge, exact host authorization and child process
+        if: always() && steps.install.outcome == 'success'
+        id: shell
+        run: python -B .github/scripts/model_shell_dispatch.py --offline
+      - name: Free model writes PowerShell, native Codex tools launch verified command
+        if: always() && steps.shell.outcome == 'success'
+        run: python -B .github/scripts/model_shell_dispatch.py --live

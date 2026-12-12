@@ -126,6 +126,9 @@ info={"git":shutil.which("git.exe"),"bash":shutil.which("bash.exe"),"pwsh":shuti
       "has_key":bool(os.environ.get("ANTHROPIC_API_KEY")),
       "cwd":os.getcwd(), "stdin":os.fstat(0).st_mode}
 for key, path in (("cli",sys.argv[1]), ("settings",sys.argv[sys.argv.index("--settings")+1])):
+    if key == "settings" and path.startswith("{"):
+        info[key] = "inline JSON" if isinstance(json.loads(path), dict) else "invalid"
+        continue
     try:
         with open(path,"rb") as file:
             file.read(1)

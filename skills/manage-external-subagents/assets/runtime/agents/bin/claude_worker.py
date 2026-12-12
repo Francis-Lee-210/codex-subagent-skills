@@ -701,7 +701,7 @@ def claude_command(name, sandbox, session_id, resume, executable, plugin_dirs=()
            "--output-format", "stream-json", "--replay-user-messages",
            "--forward-subagent-text", "--permission-mode", "manual",
            "--permission-prompt-tool", "stdio", *connection.model_args(), "--name", name,
-           "--settings", str(settings_path), "--system-prompt-snapshot", "off",
+           "--settings", connection.settings_argument(settings_path), "--system-prompt-snapshot", "off",
            "--append-system-prompt", "All Agent children and grandchildren must use claude- names. Respect the current task scope and configured agent models."]
     if os.name == "nt":
         # A resumed transcript lives in a per-session, sandbox-writable home.

@@ -254,6 +254,12 @@ class ConnectionSnapshot:
     def model_args(self):
         return ["--model", self.model]
 
+    def settings_argument(self, path):
+        # Claude vets every component of a --settings path. The Windows
+        # sandbox can read the file but cannot inspect all of its ancestors.
+        # Only the credential-free Windows overlay may travel on argv.
+        return self._settings_json if WINDOWS else str(path)
+
     def child_environment(self, base_env):
         result = dict(base_env)
         for key in tuple(result):
@@ -403,6 +409,8 @@ def resolve_connection(cwd, *, environ=None, switch_dir=None, claude_dir=None,
         elif isinstance(value, list):
             value = [redact(item) for item in value]
         return value
+    if WINDOWS and redact(settings) != settings:
+        _fail("Claude settings contain a credential outside the authentication fields")
     metadata_json = json.dumps(redact(metadata), ensure_ascii=False)
     return ConnectionSnapshot(model, effort, tuple(frozen_env.items()), json.dumps(settings, ensure_ascii=False), metadata_json,
                               tuple(sorted(secrets, key=len, reverse=True)))
