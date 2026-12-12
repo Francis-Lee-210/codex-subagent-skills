@@ -27,7 +27,7 @@ Running routine checks on a lighter model or at lower reasoning effort can reduc
 
 The setup skill offers to install or complete any companion skills from its bundled archive after you approve. Role presets and Relay management scripts use Python 3.11 or later.
 
-Repair adds missing files to an existing companion folder and preserves files that are already there. It does not update those existing files. To upgrade from v0.2.0, download the full v0.3.0 package, compare each installed Skill folder with its new counterpart, and merge the changes you want. After updating the external-management Skill, use its preview to review an OpenCode Relay update. It retains the selected connection, model, reasoning effort, and sandbox mode. If the managed role was locally edited, the manager reports the conflict. Compare and preserve any local worker edits before applying the runtime update.
+Repair adds missing files to an existing companion folder and preserves files that are already there. It does not update those existing files. To upgrade, download the latest package, compare each installed Skill folder with its new counterpart, and merge the changes you want. If you already use Astra, ask `$configure-subagents` to switch that role to `gpt-6.3-astra` and keep its current reasoning effort. After updating the external-management Skill, use its preview to review an OpenCode Relay update. It retains the selected connection, model, reasoning effort, and sandbox mode. If the managed role was locally edited, the manager reports the conflict. Compare and preserve any local worker edits before applying the runtime update.
 
 ### Personal installation from Codex
 
@@ -71,7 +71,7 @@ Install the native Codex CLI, Python 3.11+, and OpenCode V2. Configure a support
 $setup-subagents I use native Windows. Check Codex, Python and OpenCode and whether OpenCode can use my selected API. If anything is missing, guide me through it. Then preview the OpenCode Relay with the elevated sandbox for this Relay only. Show me the changes before applying them.
 ```
 
-When Codex installs the five hooks, review and trust them in the Codex hooks interface, then open a new chat. The installation guide has PowerShell commands for configured and built-in free connections. [Windows Relay setup](skills/manage-external-subagents/references/supported-clis.en.md)
+When Codex installs the five hooks, review and trust them in the Codex hooks interface, then open a new chat. The installation guide also documents the `--connection free` option. [Windows Relay setup](skills/manage-external-subagents/references/supported-clis.en.md)
 
 ## Example prompts
 

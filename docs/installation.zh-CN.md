@@ -54,6 +54,6 @@ py -3 -B .\scripts\manage_relays.py doctor opencode
 
 第一条只显示将要修改的文件，审阅后再运行第二条。要使用免费入口，把两条命令中的 `--connection configured` 改成 `--connection free`。安装后，在 Codex hooks 界面审核并信任五个 hooks，再打开新聊天做一次任务回传检查。Elevated 沙箱首次配置可能需要系统管理员批准。
 
-从 v0.2.0 升级时，先下载完整的新安装包并备份已有 Skill 文件夹。把每个旧文件夹与新版对照，合并更新，同时保留自己的改动。内嵌的配套 Skill 安装器会向已有文件夹补充缺少的文件并保留已有文件，不会更新已有文件。更新后的外部接入 Skill 可预览并更新受管 Relay。安装器会沿用连接、模型、推理强度和沙箱模式。若受管角色有本地改动会报告冲突。应用运行时更新前，对照并保留自己的 worker 文件改动。WSL 的外部 Relay 尚待适配。
+升级时，先下载完整的新安装包并备份已有 Skill 文件夹。若已配置 Astra 角色，可直接告诉 Codex「`$configure-subagents` 把使用 Astra 的角色切换到 `gpt-6.3-astra`，保留原有思考强度」。把每个旧文件夹与新版对照，合并更新，同时保留自己的改动。内嵌的配套 Skill 安装器会向已有文件夹补充缺少的文件并保留已有文件，不会更新已有文件。更新后的外部接入 Skill 可预览并更新受管 Relay。安装器会沿用连接、模型、推理强度和沙箱模式。若受管角色有本地改动会报告冲突。应用运行时更新前，对照并保留自己的 worker 文件改动。WSL 的外部 Relay 尚待适配。
 
 安装 Skill 只是让 Codex 获得配置说明。第一次接入时，agent 根据你的选择准备角色和 hooks。Codex 要求信任新 hooks 时，请在官方界面查看命令并完成信任，再开新聊天。用一条只含测试文字的任务检查实际使用的 CLI、模型和回传结果。停止、权限交互和恢复会话可以分别验证。[Codex hooks 的信任设置](https://developers.openai.com/codex/hooks/)
