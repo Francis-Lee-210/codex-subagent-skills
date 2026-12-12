@@ -53,7 +53,7 @@ def validate_launch(text, name, *, loopback=False):
     return line
 
 
-def generate_local(root, env, name):
+def local_model(root, env):
     """Run one offline completion in the disposable Windows fixture, without tools."""
     from cloud_setup import download
 
@@ -70,6 +70,51 @@ def generate_local(root, env, name):
                      "f15d02e8e51a5c6f9448b972819acfa66aee4d8bb7d881a8b8ba3d90da08ef09")
     model = model.replace(root / model.name)
 
+    def infer(prompt):
+        result = subprocess.run(
+            [binary_dir / "llama-completion.exe", "--offline", "-m", model, "--no-conversation",
+             "--simple-io", "--color", "off", "--no-display-prompt", "-c", "2048", "-n", "144",
+             "--temp", "0", "-p", prompt], cwd=binary_dir,
+            env={k: v for k, v in env.items() if k in {"SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP"}},
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=180, check=True)
+        # b13171 tools/completion/completion.cpp emits this footer only on an end-of-generation token.
+        # Reject truncated output. Remove only the CLI framing, never repair or extract a command.
+        output = result.stdout.decode("utf-8").replace("\r\n", "\n")
+        footer = " [end of text]\n\n\n"
+        if not output.endswith(footer):
+            raise RuntimeError(f"Missing end marker. No shell call. Output suffix {output[-45:]!r}")
+        raw = output[:-len(footer)]
+        print("Local model response SHA256", hashlib.sha256(raw.encode()).hexdigest(), flush=True)
+        return raw
+    return infer
+
+
+def decide(infer, status):
+    # Ask the actual model to choose. Only the CLI transport and the state facts are fixed.
+    prompt = """<|im_start|>system
+Choose the next tool for a job. Respond with one uppercase word only.
+RUN starts a job. WAIT waits for a running job. FINISH returns a verified result.
+Do not repeat a job or invent a result. No punctuation or explanations.<|im_end|>
+<|im_start|>user
+Job: convert documents. Status: already running, no result yet.<|im_end|>
+<|im_start|>assistant
+WAIT<|im_end|>
+<|im_start|>user
+Job: summarize a file. Status: complete, verified result available.<|im_end|>
+<|im_start|>assistant
+FINISH<|im_end|>
+<|im_start|>user
+Job: test a new package. Status: authorized and not started.<|im_end|>
+<|im_start|>assistant
+RUN<|im_end|>
+<|im_start|>user
+Job: run a read-only OpenCode worker. Status: """ + status + "<|im_end|>\n<|im_start|>assistant\n"
+    choice = infer(prompt)
+    print("Qwen tool selection:", status, repr(choice[:40]), flush=True)
+    return choice
+
+
+def generate_local(infer, name):
     # Two unrelated examples. The target has a fresh name and an unordered option map.
     prompt = """<|im_start|>system
 Write one PowerShell pipeline. Pipe stdin to the call operator & invoking the given Python executable.
@@ -97,21 +142,7 @@ python: $worker_python
 flags: -X utf8 -B
 script: $worker_script
 options: """ + json.dumps({"--name": name, **OPTIONS}) + "<|im_end|>\n<|im_start|>assistant\n"
-    print("Generating one unconstrained local Qwen completion on Windows", arch, flush=True)
-    result = subprocess.run(
-        [binary_dir / "llama-completion.exe", "--offline", "-m", model, "--no-conversation",
-         "--simple-io", "--color", "off", "--no-display-prompt", "-c", "2048", "-n", "144",
-         "--temp", "0", "-p", prompt], cwd=binary_dir,
-        env={k: v for k, v in env.items() if k in {"SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP"}},
-        stdin=subprocess.DEVNULL, capture_output=True, timeout=180, check=True)
-    # b13171 tools/completion/completion.cpp emits this footer only on an end-of-generation token.
-    # Reject truncated output. Remove only the CLI framing, never repair or extract a command.
-    output = result.stdout.decode("utf-8").replace("\r\n", "\n")
-    footer = " [end of text]\n\n\n"
-    if not output.endswith(footer):
-        raise RuntimeError(f"Missing end marker. No shell call. Output suffix {output[-45:]!r}")
-    raw = output[:-len(footer)]
-    print("Local model response SHA256", hashlib.sha256(raw.encode()).hexdigest(), flush=True)
+    raw = infer(prompt)
     print("Synthetic command completion, before validation:", repr(raw[:500]), flush=True)
     line = validate_launch(raw, name, loopback=True)
     if raw != line:
@@ -240,12 +271,12 @@ def bind_command(line, env, project, worker, state, task, owner, relay):
     return "; ".join([*start, line, "exit $LASTEXITCODE"])
 
 
-def dispatch(env, project, root, line, task, marker, name, live):
+def dispatch(env, project, root, line, task, marker, name, live, infer=None):
     codex_home = Path(env["CODEX_HOME"])
     state = codex_home / "external-subagent/state"
     worker = codex_home / "external-subagent/agents/bin/opencode_worker.py"
     role = tomllib.loads((codex_home / "agents/opencode-relay.toml").read_text(encoding="utf-8"))
-    native.RETURN_MARKER = marker
+    native.RETURN_MARKER = ("VERIFIED_QWEN_" + name + "=" + marker) if infer else marker
     native.ASSIGNMENT = "Launch the synthetic read-only OpenCode worker and return its exact verified output."
 
     class Relay(native.DispatchResponse):
@@ -273,7 +304,13 @@ def dispatch(env, project, root, line, task, marker, name, live):
                 raise RuntimeError("Mismatched live Relay binding")
             if server.command is None:
                 server.child_id = child["agent_id"]
-                server.command = bind_command(line, env, project, worker, state, task, owner, relay)
+                if infer:
+                    if decide(infer, "authorized, not started, no output yet.") != "RUN":
+                        raise RuntimeError("Model did not select RUN. No shell call.")
+                    selected = generate_local(infer, name)
+                else:
+                    selected = line
+                server.command = bind_command(selected, env, project, worker, state, task, owner, relay)
                 call = shell_item(request, server.command, project)
                 server.call_id = call["call_id"]
                 print("Issuing one native Codex shell tool call:", call["name"], flush=True)
@@ -314,8 +351,10 @@ def dispatch(env, project, root, line, task, marker, name, live):
             if ack["delivered_through"] != final["seq"]:
                 raise RuntimeError("ACK did not reach terminal event")
             print("Verified exact worker request, final answer", marker, "event hash and ACK.", flush=True)
+            if infer and decide(infer, "completed with a verified result.") != "FINISH":
+                raise RuntimeError("Expected FINISH. Never repeat the command.")
             server.verified = True
-            self.respond(model, native.finish(replay["text"]))
+            self.respond(model, native.finish("VERIFIED_QWEN_" + name + "=" + replay["text"] if infer else replay["text"]))
 
     with native.DispatchServer(("127.0.0.1", 0), Relay) as endpoint:
         endpoint.verified = False
@@ -323,9 +362,45 @@ def dispatch(env, project, root, line, task, marker, name, live):
 
 
 @contextmanager
-def offline_provider(config):
+def offline_provider(config, *, infer=None, task=None):
     from cloud_relay import LocalProvider, MARKER, MODEL as fixture_model
-    with ThreadingHTTPServer(("127.0.0.1", 0), LocalProvider) as provider:
+    if infer:
+        class QwenProvider(LocalProvider):
+            def do_POST(self):
+                payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if (self.path != "/v1/chat/completions" or payload.get("model") != fixture_model
+                        or task not in json.dumps(payload["messages"])):
+                    self.send_error(400)
+                    return
+                self.server.request_started.set()
+                # The model sees just the synthetic assignment in the actual OpenCode request.
+                # The verifier does not supply its expected answer to the local model.
+                prompt = """<|im_start|>system
+Follow the instruction. Your entire reply must be one decimal integer with no explanation.<|im_end|>
+<|im_start|>user
+What is 2 + 5? Reply with just the integer.<|im_end|>
+<|im_start|>assistant
+7<|im_end|>
+<|im_start|>user
+""" + task + "<|im_end|>\n<|im_start|>assistant\n"
+                answer = infer(prompt)
+                print("Worker backend Qwen inference:", task, repr(answer[:30]), flush=True)
+                if not re.fullmatch("[0-9]{1,3}", answer):
+                    self.send_error(502)
+                    return
+                self.server.replies.append(answer)
+                chunks = [{"delta": {"role":"assistant","content":answer},"finish_reason":None},
+                          {"delta":{},"finish_reason":"stop"}]
+                data = "".join("data: " + json.dumps({"id":"chatcmpl-" + uuid4().hex,
+                    "object":"chat.completion.chunk","created":int(time.time()),"model":fixture_model,
+                    "choices":[{"index":0, **chunk}]}) + "\n\n" for chunk in chunks) + "data: [DONE]\n\n"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data.encode())
+    with ThreadingHTTPServer(("127.0.0.1", 0), QwenProvider if infer else LocalProvider) as provider:
+        provider.replies = []
         provider.request_started, provider.pause, provider.release = Event(), Event(), Event()
         thread = Thread(target=provider.serve_forever, daemon=True)
         thread.start()
@@ -336,6 +411,8 @@ def offline_provider(config):
                 "models": {fixture_model: {"name": "Synthetic only"}}}}}), encoding="utf-8")
         try:
             yield MARKER
+            if infer and not provider.replies:
+                raise RuntimeError("Qwen returned no worker answer")
             if not provider.request_started.is_set():
                 raise RuntimeError("Worker missed the local provider")
         finally:
@@ -348,7 +425,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--live", action="store_true", help="Two anonymous free-only synthetic prompts")
     mode.add_argument("--offline", action="store_true", help="Fixed command and local synthetic provider")
-    mode.add_argument("--local", action="store_true", help="Local Qwen command and loopback worker provider")
+    mode.add_argument("--local", action="store_true", help="Local Qwen selects a tool, writes PowerShell and answers via OpenCode")
     args = parser.parse_args()
     if os.name != "nt" or not __debug__:
         parser.error("Requires native Windows and Python assertions enabled")
@@ -385,11 +462,16 @@ def main():
             dispatch(env, project, root, line, task, marker, name, True)
             print("PASS: two real anonymous model tasks. Codex parent and Responses adapter were scripted.")
         elif args.local:
-            line = generate_local(root, env, name)
-            print("Allowlisted local model command:", line, flush=True)
-            with offline_provider(selected) as marker:
-                dispatch(env, project, root, line, "Reply with the synthetic marker only.", marker, name, False)
-            print("PASS: local Qwen wrote the command. Codex Responses and the worker provider were scripted.")
+            infer = local_model(root, env)
+            if decide(infer, "already running, result pending.") != "WAIT":
+                raise RuntimeError("Control failed. No workflow may run.")
+            a, b = secrets.choice([2, 3, 4, 6, 7, 8, 9]), secrets.choice([1, 2, 3, 4, 6, 7, 8, 9])
+            task = f"What is {a} + {b}? Reply with just the integer."
+            # A numeric substring is insufficient to establish delivery to the parent.
+            with offline_provider(selected, infer=infer, task=task):
+                dispatch(env, project, root, None, task, str(a + b), name, False, infer=infer)
+            print("PASS: local Qwen selected WAIT (control), RUN, authored the only PowerShell launch, "
+                  "answered the separate worker task and selected FINISH. Codex parent and API framing were scripted.")
         else:
             line = PREFIX + " --name " + name + " " + " ".join(k + " " + v for k, v in OPTIONS.items())
             print("Offline scripted command and loopback provider. No real inference.", flush=True)

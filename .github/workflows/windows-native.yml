@@ -61,6 +61,6 @@ jobs:
         if: always() && steps.install.outcome == 'success'
         id: shell
         run: python -B .github/scripts/model_shell_dispatch.py --offline
-      - name: Local Qwen writes PowerShell for the native Codex shell and loopback worker
+      - name: Local Qwen selects RUN, writes PowerShell, answers via OpenCode and selects FINISH
         if: always() && steps.shell.outcome == 'success'
         run: python -B .github/scripts/model_shell_dispatch.py --local
