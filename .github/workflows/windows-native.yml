@@ -1,0 +1,54 @@
+name: Native three-Relay acceptance
+on:
+  push:
+    branches: [verify/windows-relays-v050]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      TEST_WINDOWS_BACKEND: elevated
+      TEST_RELAY_MODE: elevated
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Download and verify four native CLIs
+        run: python -B .github/scripts/cloud_setup.py prepare
+      - name: Install published layout with three Relays
+        id: install
+        run: |
+          python -B .github/scripts/cloud_setup.py companions
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B .github/scripts/cloud_setup.py external
+      - name: CLAUDE CLI with loopback Anthropic service
+        run: python -B .github/scripts/cloud_setup.py claude
+      - name: AGY CLI with loopback Gemini service
+        if: always() && steps.install.outcome == 'success'
+        run: python -B .github/scripts/cloud_setup.py agy
+      - name: OpenCode V2 isolated loopback, resume and interrupt
+        if: always() && steps.install.outcome == 'success'
+        run: python -B .github/scripts/cloud_setup.py dispatch
+      - name: Real OpenCode anonymous free model with synthetic prompt
+        if: always() && steps.install.outcome == 'success'
+        run: python -B .github/scripts/check_anonymous.py
+      - name: Discover installed roles and verify hooks
+        if: always() && steps.install.outcome == 'success'
+        run: python -B .github/scripts/cloud_setup.py host relay
+      - name: Codex parent, real child and verified reply
+        if: always() && steps.install.outcome == 'success'
+        run: python -B .github/scripts/cloud_setup.py host-worker reply
+      - name: Codex parent interrupt and process cleanup
+        if: always() && steps.install.outcome == 'success'
+        run: python -B .github/scripts/cloud_setup.py host-worker interrupt

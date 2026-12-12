@@ -1,4 +1,4 @@
-"""Win32 private state and process ownership for the native OpenCode worker."""
+"""Win32 private state and process ownership for the native Relay workers."""
 import ctypes
 from ctypes import wintypes as w
 from functools import lru_cache
@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import time
 
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -40,6 +41,21 @@ get_ace = native(security, "GetAce", w.BOOL, P, w.DWORD, PP)
 mkdir = native(kernel, "CreateDirectoryW", w.BOOL, w.LPCWSTR, P)
 create_file = native(kernel, "CreateFileW", w.HANDLE, w.LPCWSTR, w.DWORD, w.DWORD, P, w.DWORD, w.DWORD, P)
 get_file_info = native(kernel, "GetFileInformationByHandleEx", w.BOOL, w.HANDLE, w.DWORD, P, w.DWORD)
+
+
+get_file_type = native(kernel, "GetFileType", w.DWORD, w.HANDLE)
+set_pipe_state = native(kernel, "SetNamedPipeHandleState", w.BOOL, w.HANDLE, DWORD_PTR, P, P)
+
+
+def prepare_output(fd):
+    """Leave regular files alone. Keep worker output nonblocking on Python 3.11 too."""
+    handle = msvcrt.get_osfhandle(fd)
+    if get_file_type(handle) == 3:  # FILE_TYPE_PIPE
+        if sys.version_info >= (3, 12):
+            os.set_blocking(fd, False)
+        else:
+            mode = w.DWORD(1)  # PIPE_NOWAIT
+            checked(set_pipe_state(handle, ctypes.byref(mode), None, None))
 
 
 class SecurityAttributes(ctypes.Structure):

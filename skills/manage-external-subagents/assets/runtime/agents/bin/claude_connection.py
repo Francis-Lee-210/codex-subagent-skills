@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import plistlib
-import pwd
 import re
 import sqlite3
 import stat
@@ -53,7 +52,9 @@ MODEL_SETTINGS = ("model", "effortLevel")
 PUBLIC_METADATA_FIELDS = ("provider_id", "provider_name", "endpoint", "requested_model",
                           "requested_effort", "model_source", "model_selection", "effort_source",
                           "auth_mechanism", "settings_sources")
-SYSTEM_MANAGED_DIR = Path("/Library/Application Support/ClaudeCode")
+WINDOWS = os.name == "nt"
+SYSTEM_MANAGED_DIR = (Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "ClaudeCode"
+                      if WINDOWS else Path("/Library/Application Support/ClaudeCode"))
 MANAGED_PREFERENCES = Path("/Library/Managed Preferences")
 
 
@@ -79,6 +80,13 @@ def _env(config, label):
     value = config.get("env", {})
     if not isinstance(value, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in value.items()):
         _fail(label + " env must contain string values")
+    if WINDOWS:
+        # Windows folds variable names. Reject ambiguous duplicates before
+        # comparing the settings with the preflight recipient.
+        folded = {key.upper(): item for key, item in value.items()}
+        if len(folded) != len(value):
+            _fail(label + " contains duplicate Windows environment names")
+        return folded
     return value
 
 
@@ -161,17 +169,31 @@ def _managed_sources(claude_dir):
     except OSError:
         _fail("managed settings cannot be inspected")
     result = [("managed settings", _json(path, "managed settings")) for path in paths]
-    for path in (MANAGED_PREFERENCES / "com.anthropic.claudecode.plist",
-                 MANAGED_PREFERENCES / pwd.getpwuid(os.getuid()).pw_name / "com.anthropic.claudecode.plist"):
-        try:
-            value = plistlib.loads(path.read_bytes())
-        except FileNotFoundError:
-            continue
-        except (OSError, ValueError):
-            _fail("managed preferences cannot be inspected")
-        # macOS MDM envelopes have their own precedence; leave it to policy rather than guessing.
-        if value:
-            _fail("managed preferences require a supported policy evaluator")
+    if WINDOWS:
+        import winreg
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                with winreg.OpenKey(hive, r"SOFTWARE\Policies\ClaudeCode", 0,
+                                    winreg.KEY_QUERY_VALUE | winreg.KEY_WOW64_64KEY) as key:
+                    value, _ = winreg.QueryValueEx(key, "Settings")
+            except FileNotFoundError:
+                continue
+            except OSError:
+                _fail("managed registry settings cannot be inspected")
+            if value:
+                _fail("managed registry settings require a supported policy evaluator")
+    else:
+        import pwd
+        for path in (MANAGED_PREFERENCES / "com.anthropic.claudecode.plist",
+                     MANAGED_PREFERENCES / pwd.getpwuid(os.getuid()).pw_name / "com.anthropic.claudecode.plist"):
+            try:
+                value = plistlib.loads(path.read_bytes())
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError):
+                _fail("managed preferences cannot be inspected")
+            if value:
+                _fail("managed preferences require a supported policy evaluator")
     if _json(claude_dir / "remote-settings.json", "remote managed settings"):
         _fail("remote managed settings require a supported policy evaluator")
     return result
@@ -186,10 +208,12 @@ def _project_sources(cwd):
             entries = [git_root, git_root / ".git"]
             if (git_root / ".claude").exists():
                 entries.append(git_root / ".claude")
-            owned = all(p.lstat().st_uid == os.getuid() for p in entries)
+            # Windows has no POSIX uid. Check the root for conflicts too.
+            # Project files can never supply the selected API credential.
+            inspect_root = WINDOWS or all(p.lstat().st_uid == os.getuid() for p in entries)
         except OSError:
-            owned = False
-        if owned:
+            inspect_root = False
+        if inspect_root:
             paths.append(("local git root", git_root / ".claude" / "settings.local.json"))
     paths.append(("local", cwd / ".claude" / "settings.local.json"))
     return [(name, _json(path, name + " settings")) for name, path in paths]
@@ -233,7 +257,8 @@ class ConnectionSnapshot:
     def child_environment(self, base_env):
         result = dict(base_env)
         for key in tuple(result):
-            if key in ROUTING_ENV or key in MODEL_ENV:
+            normalized = key.upper() if WINDOWS else key
+            if normalized in ROUTING_ENV or normalized in MODEL_ENV:
                 result.pop(key)
         result.update(self._environment)
         return result
@@ -241,17 +266,24 @@ class ConnectionSnapshot:
     def write_settings(self, runtime_dir):
         directory = Path(runtime_dir)
         try:
-            info = directory.lstat()
-            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-                _fail("connection runtime directory must be owner-only")
             path = directory / "connection-settings.json"
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            if WINDOWS:
+                import windows_runtime
+                windows_runtime.directory(directory)
+                # Inherit this private directory's ACL, including the sandbox's
+                # temporary grant when Codex launches its restricted account.
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_BINARY, 0o600)
+            else:
+                info = directory.lstat()
+                if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                    _fail("connection runtime directory must be owner-only")
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(self._settings_json)
                 handle.flush()
                 os.fsync(handle.fileno())
             return path
-        except OSError:
+        except (OSError, ValueError):
             _fail("private connection settings could not be created")
 
 
@@ -338,15 +370,23 @@ def resolve_connection(cwd, *, environ=None, switch_dir=None, claude_dir=None,
 
     if source == "cc-switch" and _selected_provider(directory) != selected:
         _fail("CC Switch changed while resolving the connection", "connection_selection_changed")
-    frozen_env = {key: "" for key in ROUTING_ENV + MODEL_ENV}
+    frozen_env = {key.upper() if WINDOWS else key: "" for key in ROUTING_ENV + MODEL_ENV}
     frozen_env.update({"CLAUDE_CODE_USE_" + key: "0" for key in BACKENDS})
     frozen_env.update(credentials)
     frozen_env["ANTHROPIC_BASE_URL"] = endpoint
     frozen_env.update(effective_env)
+    if WINDOWS and not raw_effort and effort and model_sources.get("effortLevel") in ("user", "legacy user"):
+        # The sandbox has its own Claude home. Preserve the selected tier
+        # without copying the original user settings or its other integrations.
+        frozen_env["CLAUDE_CODE_EFFORT_LEVEL"] = effort
     if model_override is not None:
         frozen_env["ANTHROPIC_MODEL"] = model
     # User effortLevel has different semantics from flag effortLevel; keep persisted effort in its native tier.
-    settings = {"sandbox": {"enabled": False}, "env": frozen_env,
+    # On Windows the elevated sandbox receives a temporary ACL on this
+    # directory. Keep credentials solely in the frozen child environment.
+    settings_env = ({k: v for k, v in frozen_env.items() if k not in AUTH_ENV or not v}
+                    if WINDOWS else frozen_env)
+    settings = {"sandbox": {"enabled": False}, "env": settings_env,
                 **{key: "" for key in HELPERS}, "model": model}
     metadata = {"provider_id": identifier, "provider_name": name, "endpoint": endpoint,
                 "requested_model": model, "model_selection": "subagent" if model_override is not None else "cli",

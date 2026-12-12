@@ -18,6 +18,17 @@ if os.name == "nt":
 
 @unittest.skipUnless(os.name == "nt", "Win32 job objects and ACLs")
 class WindowsRuntimeTests(unittest.TestCase):
+    def test_worker_start_event_reaches_real_stdout_pipe_and_file(self):
+        script = ("import sys; sys.path.insert(0, sys.argv[1]); import worker_runtime as w;"
+                  "w.emit('worker.started', run_ref='测-7')")
+        cmd = [sys.executable, "-X", "utf8", "-B", "-c", script, str(Path(runtime.__file__).parent)]
+        pipe = subprocess.check_output(cmd, timeout=12)
+        self.assertEqual(json.loads(pipe)["run_ref"], "测-7")
+        with tempfile.TemporaryFile() as f:
+            subprocess.run(cmd, stdout=f, check=True, timeout=12)
+            f.seek(0)
+            self.assertEqual(json.load(f)["run_ref"], "测-7")
+
     def test_active_lock_allows_readback_and_rejects_a_second_writer(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "private"

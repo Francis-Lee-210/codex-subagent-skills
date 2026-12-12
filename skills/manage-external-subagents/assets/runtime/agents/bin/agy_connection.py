@@ -4,10 +4,11 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import time
 import uuid
 
-from runtime_paths import executable_path
+from runtime_paths import executable_path, state_directory
 
 
 AGY = "agy"
@@ -19,7 +20,7 @@ class AgyConnection:
     """One CLI session directory and one run's explicit API configuration.
 
     The worker owns subprocess creation, deadlines, and process cleanup. Only
-    the child's HOME is isolated. The calling process environment is unchanged.
+    the child's profile is isolated. The calling process environment is unchanged.
     """
 
     def __init__(self, runtime_dir, data_dir, deadline, cwd,
@@ -46,12 +47,17 @@ class AgyConnection:
         self.home = self.data_dir / "home"
         for directory in (self.runtime_dir, self.data_dir, self.home,
                           self.home / ".gemini", self.runtime_dir / "tmp"):
-            directory.mkdir(parents=True, mode=0o700, exist_ok=True)
-            directory.chmod(0o700)
+            # Windows data and runtime roots already have private ACLs. Children
+            # inherit those and any grants the Codex sandbox needs to apply.
+            directory.mkdir(parents=True, mode=0o777 if os.name == "nt" else 0o700, exist_ok=True)
+            if os.name != "nt":
+                directory.chmod(0o700)
 
         self.settings = {
             "modelProvider": "gemini",
             "model": MODEL,
+            # AGY v1.5.7+ can choose auto when agentMode is absent.
+            "agentMode": "",
             "toolPermission": "request-review",
             "disableSlashCommands": True,
             "trustedWorkspaces": [str(self.cwd)],
@@ -64,11 +70,34 @@ class AgyConnection:
         self.env = {name: source_env[name] for name in (
             "USER", "LOGNAME", "LANG", "LC_ALL", "SYSTEMROOT"
         ) if name in source_env}
+        tmp = str(self.runtime_dir / "tmp")
+        if os.name == "nt":
+            root = Path(source_env["SYSTEMROOT"])
+            system32 = root / "System32"
+            system_dirs = [str(system32), str(system32 / "WindowsPowerShell/v1.0"), str(root)]
+            search = os.pathsep.join(p for p in source_env.get("PATH", "").split(os.pathsep) if os.path.isabs(p))
+            for tool in ("git.exe", "pwsh.exe"):
+                executable = shutil.which(tool, path=search) if search else None
+                if executable and Path(executable).is_absolute():
+                    system_dirs.append(str(Path(executable).parent))
+            drive = self.home.drive
+            roaming, local = (self.home / "AppData" / kind for kind in ("Roaming", "Local"))
+            for directory in (roaming, local):
+                directory.mkdir(parents=True, exist_ok=True)
+            self.env.update(
+                {name: source_env[name] for name in ("USERNAME", "WINDIR", "PATHEXT", "PROGRAMDATA")
+                 if name in source_env},
+                CODEX_HOME=str(Path(source_env.get("CODEX_HOME") or state_directory().parent).resolve()),
+                USERPROFILE=str(self.home), HOMEDRIVE=drive, HOMEPATH=str(self.home)[len(drive):],
+                APPDATA=str(roaming), LOCALAPPDATA=str(local), COMSPEC=str(system32 / "cmd.exe"),
+                TEMP=tmp, TMP=tmp,
+            )
+        else:
+            system_dirs = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         self.env.update({
             "HOME": str(self.home),
-            "PATH": os.pathsep.join((str(Path(self.executable).parent),
-                                     "/usr/bin", "/bin", "/usr/sbin", "/sbin")),
-            "TMPDIR": str(self.runtime_dir / "tmp"),
+            "PATH": os.pathsep.join([str(Path(self.executable).parent), *system_dirs]),
+            "TMPDIR": tmp,
             "GEMINI_API_KEY": key,
             "GOOGLE_GEMINI_BASE_URL": ENDPOINT,
         })

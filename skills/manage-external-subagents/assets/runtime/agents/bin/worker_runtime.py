@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -25,7 +26,7 @@ import tempfile
 import time
 from uuid import UUID, uuid4
 
-from runtime_paths import state_directory
+from runtime_paths import executable_path, state_directory
 
 if os.name == "nt":
     import windows_runtime
@@ -124,12 +125,16 @@ def emit(event_type, **fields):
         line = json.dumps(event, ensure_ascii=False) + "\n"
         try:
             # CLI stdout is a pipe. Never let a stopped Relay hold the worker
-            # indefinitely while it is responsible for stopping Claude.
-            if sys.stdout is sys.__stdout__:
+            # indefinitely while it is responsible for stopping the CLI.
+            if sys.stdout is sys.__stdout__ and not (os.name == "nt" and sys.stdout.isatty()):
                 fd = sys.stdout.fileno()
-                os.set_blocking(fd, False)
-                written = os.write(fd, line.encode("utf-8"))
-                if written != len(line.encode("utf-8")):
+                if os.name == "nt":
+                    windows_runtime.prepare_output(fd)
+                else:
+                    os.set_blocking(fd, False)
+                data = line.encode("utf-8")
+                written = os.write(fd, data)
+                if written != len(data):
                     _stdout_available = False
             else:
                 sys.stdout.write(line)
@@ -175,6 +180,93 @@ def socket_directory(state_dir):
     # macOS AF_UNIX paths are short; state directories can be deeply nested.
     prefix = hashlib.sha256(str(state_dir.resolve()).encode()).hexdigest()[:16]
     return Path("/private/tmp") / ("worker-control-" + prefix)
+
+
+def bind_control_socket(ownership):
+    """Bind a private endpoint before accepting authenticated control requests."""
+    sock = socket.socket(socket.AF_INET if os.name == "nt" else socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        if os.name == "nt":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            sock.bind(("127.0.0.1", 0))
+            endpoint = open_private_fd(ownership.socket_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            with os.fdopen(endpoint, "w", encoding="utf-8") as handle:
+                json.dump(sock.getsockname()[1], handle)
+        else:
+            sock.bind(str(ownership.socket_path))
+            ownership.socket_path.chmod(0o600)
+        ownership.record_handle("socket", ownership.socket_path, "socket")
+        return sock
+    except BaseException:
+        sock.close()
+        ownership.remove_handles()
+        raise
+
+
+def control_address(path):
+    if os.name == "nt":
+        with _open_private(path) as handle:
+            port = json.load(handle)
+        if type(port) is not int or not 0 < port <= 65535:
+            raise ValueError("Invalid Relay control port")
+        return socket.AF_INET, ("127.0.0.1", port)
+    info = path.lstat()
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("control socket must be owner-only")
+    return socket.AF_UNIX, str(path)
+
+
+def native_data_directory(state_dir, backend, session_id, saved):
+    """Keep sandbox-writable CLI data separate from protected Windows Codex homes."""
+    if os.name == "nt":
+        user_data = os.environ.get("LOCALAPPDATA")
+        if not user_data or not Path(user_data).is_absolute():
+            raise ValueError("A native Windows LOCALAPPDATA directory is required for Relay sessions")
+        base = Path(user_data) / "CodexExternalSubagent"
+        ensure_private_directory(base)
+        ensure_private_directory(base / backend)
+        persistent = base / backend / digest(os.path.normcase(str(state_dir)))[:32]
+    else:
+        persistent = state_dir / backend
+    ensure_private_directory(persistent)
+    data_dir = persistent / session_id
+    if saved is None:
+        ensure_private_directory(data_dir)
+    elif os.name != "nt":
+        _existing_private_directory(data_dir)
+    if os.name != "nt":
+        return data_dir, None
+    info = windows_runtime.owned_path(data_dir, after_sandbox=saved is not None)
+    directory_id = [info.st_dev, info.st_ino]
+    if not stat.S_ISDIR(info.st_mode) or (saved is not None and saved.get("native_data_directory_id") != directory_id):
+        raise ValueError(f"Windows {backend} session data does not match its saved directory")
+    return data_dir, directory_id
+
+
+def windows_sandbox_command(command, cwd, fs, profile, launcher, token_path, *, local_binding=False):
+    executable = executable_path(launcher)
+    if Path(executable).suffix.lower() != ".exe":
+        raise ValueError("Select a native codex.exe using EXTERNAL_SUBAGENT_CODEX_BIN")
+    if token_path is None or not token_path.is_file():
+        raise ValueError("A live private control token is required for the Windows sandbox check")
+    sandbox_backend = os.environ.get("EXTERNAL_SUBAGENT_WINDOWS_SANDBOX", "host")
+    if sandbox_backend not in ("host", "elevated"):
+        raise ValueError("EXTERNAL_SUBAGENT_WINDOWS_SANDBOX must be host or elevated")
+    # The native backend needs an explicit project path even for read-only work.
+    fs.setdefault(str(cwd), "read")
+    values = "{" + ",".join(json.dumps(k, ensure_ascii=False) + "=" + json.dumps(v) for k, v in fs.items()) + "}"
+    args = [executable, "sandbox", "-P", profile, "-C", str(cwd),
+            "-c", f"permissions.{profile}.filesystem=" + values,
+            "-c", f"permissions.{profile}.network.enabled=true"]
+    if sandbox_backend == "elevated":
+        args += ["-c", 'windows.sandbox="elevated"']
+    if local_binding:
+        args += ["-c", f"permissions.{profile}.network.allow_local_binding=true"]
+    # The elevated sandbox cannot open scripts in the Codex home. Only pass
+    # the installed, credential-free entry code to the isolated interpreter.
+    entry = Path(__file__).with_name("windows_opencode_entry.py").read_text(encoding="utf-8")
+    return [*args, "--include-managed-config", "--", sys.executable, "-I", "-B", "-c",
+            entry, str(token_path), *command]
 
 
 def runtime_parent():

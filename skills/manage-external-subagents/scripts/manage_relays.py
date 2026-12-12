@@ -207,7 +207,7 @@ def inspect_relay(cli, entry, role_path, target, state, hooks_path, hooks, hooks
               "healthy": not issues, "issues": issues}
     if "keychain_service" in entry:
         result["keychain_service"] = entry["keychain_service"]
-    if windows and cli == "opencode":
+    if windows:
         result["windows_sandbox"] = entry.get("windows_sandbox", "host")
     return result
 
@@ -231,10 +231,10 @@ def write_file(path, contents):
 def manage(args):
     windows = sys.platform == "win32"
     windows_sandbox = getattr(args, "windows_sandbox", None)
-    if windows_sandbox is not None and not (windows and args.action == "install" and args.cli == "opencode"):
-        raise ValueError("--windows-sandbox applies only to installing OpenCode Relay on native Windows")
-    if args.action == "install" and sys.platform != "darwin" and not (windows and args.cli == "opencode"):
-        raise ValueError("OpenCode Relay supports macOS and native Windows. Claude Code and AGY Relay require macOS.")
+    if windows_sandbox is not None and not (windows and args.action == "install"):
+        raise ValueError("--windows-sandbox applies only to installing a Relay on native Windows")
+    if args.action == "install" and sys.platform != "darwin" and not windows:
+        raise ValueError("Relay installation requires macOS or native Windows.")
     home = args.codex_home.expanduser().resolve()
     target = home / "external-subagent"
     state = target / "state"
@@ -322,6 +322,8 @@ def manage(args):
             raise ValueError(f"Connection mode for {cli} must be one of {', '.join(sorted(valid[cli]))}")
         keychain_service = None
         if connection == "keychain":
+            if windows:
+                raise ValueError("AGY Keychain mode requires macOS. Use configured on Windows.")
             keychain_service = args.agy_keychain_service or previous.get("keychain_service")
             if not keychain_service:
                 raise ValueError("AGY Keychain mode requires --agy-keychain-service")
@@ -331,9 +333,9 @@ def manage(args):
             environment["EXTERNAL_SUBAGENT_CLAUDE_CONNECTION"] = connection
         if cli == "opencode":
             environment["EXTERNAL_SUBAGENT_OPENCODE_REQUIRE_FREE"] = "1" if connection == "free" else "0"
-            if windows:
-                windows_sandbox = windows_sandbox or previous.get("windows_sandbox", "host")
-                environment["EXTERNAL_SUBAGENT_WINDOWS_SANDBOX"] = windows_sandbox
+        if windows:
+            windows_sandbox = windows_sandbox or previous.get("windows_sandbox", "host")
+            environment["EXTERNAL_SUBAGENT_WINDOWS_SANDBOX"] = windows_sandbox
         role_name = f"{cli}-relay"
         rendered = render_configuration(source, target, state, roles={role_name}, environ=environment)
         role = rendered[Path("agents") / path.name]
@@ -366,14 +368,9 @@ def manage(args):
             roles[cli]["keychain_service"] = keychain_service
         if windows:
             roles[cli]["windows_sandbox"] = windows_sandbox
-        if windows:
-            modules = ("render_dev_config", *SHARED_WORKER_MODULES, *WINDOWS_MODULES,
-                       "opencode_worker", "opencode_connection")
-            manuals = ("opencode",)
-        else:
-            modules, manuals = RUNTIME_MODULES, BACKENDS
+        modules = (*RUNTIME_MODULES, *WINDOWS_MODULES) if windows else RUNTIME_MODULES
         artifacts = [Path("agents/bin") / f"{module}.py" for module in modules]
-        artifacts += [Path("agents") / f"{backend}-worker.md" for backend in manuals]
+        artifacts += [Path("agents") / f"{backend}-worker.md" for backend in BACKENDS]
         changes.update({target / relative: (source / relative).read_bytes() for relative in artifacts})
         if read_file(models_path) is None:
             changes[models_path] = MODEL_DEFAULTS
@@ -448,7 +445,7 @@ def main():
     parser.add_argument("--connection", choices=("direct", "cc-switch", "configured", "free", "keychain"))
     parser.add_argument("--agy-keychain-service", help="Read AGY's API key from this macOS Keychain service at launch")
     parser.add_argument("--windows-sandbox", choices=WINDOWS_SANDBOX_MODES,
-                        help="Use the host sandbox or explicitly select elevated for this Windows OpenCode Relay")
+                        help="Use the host sandbox or explicitly select elevated for this Windows Relay")
     parser.add_argument("--relay-model", help="Codex transport model ID")
     parser.add_argument("--relay-effort", choices=("none", "low", "medium", "high", "xhigh", "max", "ultra"))
     parser.add_argument("--apply", action="store_true", help="Write changes. Omit to preview")
