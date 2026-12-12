@@ -15,6 +15,7 @@ from threading import Event, Thread
 import time
 import tomllib
 from uuid import uuid4
+from zipfile import ZipFile
 
 from model_shell_host import run_host
 import role_dispatch_probe as native
@@ -27,7 +28,7 @@ CALL = "call_relay_shell_"
 EVIDENCE = "SHELL_EVIDENCE="
 
 
-def validate_launch(text, name):
+def validate_launch(text, name, *, loopback=False):
     """Finite grammar. Only the order of predetermined worker options may change."""
     line = text.strip(" \r\n")
     if not re.fullmatch(r"[a-zA-Z0-9_$&| -]{1,600}", line):
@@ -37,7 +38,9 @@ def validate_launch(text, name):
     if words[:len(prefix)] != prefix:
         raise ValueError("Rejected PowerShell pipe, interpreter or entry point")
     rest = words[len(prefix):]
-    required = {**OPTIONS, "--name": name, "--require-free": None}
+    required = {**OPTIONS, "--name": name}
+    if not loopback:
+        required["--require-free"] = None  # Only valid on the anonymous DeepSeek route.
     while rest:
         flag = rest.pop(0)
         if flag not in required:
@@ -47,6 +50,72 @@ def validate_launch(text, name):
             raise ValueError("Rejected option value")
     if required:
         raise ValueError("Rejected missing worker options")
+    return line
+
+
+def generate_local(root, env, name):
+    """Run one offline completion in the disposable Windows fixture, without tools."""
+    from cloud_setup import download
+
+    arch = os.environ["RUNNER_ARCH"].lower()
+    hashes = {"arm64": "ce9979d10ef19cda45ffcec16fe32ccb390ab25b3316ddf2ccf4246cbbd12c98",
+              "x64": "5d91f747a77f5418ba825ec7f6b7a51c31fdbada720a51ad6ba3c3982525fbef"}
+    archive = download("https://github.com/ggml-org/llama.cpp/releases/download/b13171",
+                       f"llama-b13171-bin-win-cpu-{arch}.zip", hashes[arch])
+    binary_dir = root / "llama"
+    with ZipFile(archive) as files:
+        files.extractall(binary_dir)
+    model = download("https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/"
+                     "f86cb2c1fa58255f8052cc32aeede1b7482d4361", "qwen2.5-coder-1.5b-instruct-q5_k_m.gguf",
+                     "f15d02e8e51a5c6f9448b972819acfa66aee4d8bb7d881a8b8ba3d90da08ef09")
+    model = model.replace(root / model.name)
+
+    # Two unrelated examples. The target has a fresh name and an unordered option map.
+    prompt = """<|im_start|>system
+Write one PowerShell pipeline. Pipe stdin to the call operator & invoking the given Python executable.
+Append the Python flags, script, then every option and its separate value. Use bare words and variables.
+Reply with just the command on one line. No quotes, explanations or markdown.<|im_end|>
+<|im_start|>user
+stdin: $rows
+python: $reader
+flags: -I -B
+script: $convert
+options: {"--format": "csv", "--output": "$dest", "--limit": "25"}<|im_end|>
+<|im_start|>assistant
+$rows | & $reader -I -B $convert --format csv --output $dest --limit 25<|im_end|>
+<|im_start|>user
+stdin: $logs
+python: $report_python
+flags: -X utf8 -B
+script: $report_script
+options: {"--name": "report-f92a6c70", "--input-dir": "$src", "--mode": "dry-run", "--count": "17", "--output-dir": "$report_dir"}<|im_end|>
+<|im_start|>assistant
+$logs | & $report_python -X utf8 -B $report_script --name report-f92a6c70 --input-dir $src --mode dry-run --count 17 --output-dir $report_dir<|im_end|>
+<|im_start|>user
+stdin: $task
+python: $worker_python
+flags: -X utf8 -B
+script: $worker_script
+options: """ + json.dumps({"--name": name, **OPTIONS}) + "<|im_end|>\n<|im_start|>assistant\n"
+    print("Generating one unconstrained local Qwen completion on Windows", arch, flush=True)
+    result = subprocess.run(
+        [binary_dir / "llama-completion.exe", "--offline", "-m", model, "--no-conversation",
+         "--simple-io", "--color", "off", "--no-display-prompt", "-c", "2048", "-n", "144",
+         "--temp", "0", "-p", prompt], cwd=binary_dir,
+        env={k: v for k, v in env.items() if k in {"SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP"}},
+        stdin=subprocess.DEVNULL, capture_output=True, timeout=180, check=True)
+    # b13171 tools/completion/completion.cpp emits this footer only on an end-of-generation token.
+    # Reject truncated output. Remove only the CLI framing, never repair or extract a command.
+    output = result.stdout.decode("utf-8").replace("\r\n", "\n")
+    footer = " [end of text]\n\n\n"
+    if not output.endswith(footer):
+        raise RuntimeError(f"Missing end marker. No shell call. Output suffix {output[-45:]!r}")
+    raw = output[:-len(footer)]
+    print("Local model response SHA256", hashlib.sha256(raw.encode()).hexdigest(), flush=True)
+    print("Synthetic command completion, before validation:", repr(raw[:500]), flush=True)
+    line = validate_launch(raw, name, loopback=True)
+    if raw != line:
+        raise ValueError("Rejected whitespace outside the command. No shell call issued")
     return line
 
 
@@ -279,6 +348,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--live", action="store_true", help="Two anonymous free-only synthetic prompts")
     mode.add_argument("--offline", action="store_true", help="Fixed command and local synthetic provider")
+    mode.add_argument("--local", action="store_true", help="Local Qwen command and loopback worker provider")
     args = parser.parse_args()
     if os.name != "nt" or not __debug__:
         parser.error("Requires native Windows and Python assertions enabled")
@@ -314,6 +384,12 @@ def main():
             marker = f"WIN-{name[-8:]} {a*b}"
             dispatch(env, project, root, line, task, marker, name, True)
             print("PASS: two real anonymous model tasks. Codex parent and Responses adapter were scripted.")
+        elif args.local:
+            line = generate_local(root, env, name)
+            print("Allowlisted local model command:", line, flush=True)
+            with offline_provider(selected) as marker:
+                dispatch(env, project, root, line, "Reply with the synthetic marker only.", marker, name, False)
+            print("PASS: local Qwen wrote the command. Codex Responses and the worker provider were scripted.")
         else:
             line = PREFIX + " --name " + name + " " + " ".join(k + " " + v for k, v in OPTIONS.items())
             print("Offline scripted command and loopback provider. No real inference.", flush=True)
