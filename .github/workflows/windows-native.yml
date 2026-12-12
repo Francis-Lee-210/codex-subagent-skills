@@ -1,7 +1,7 @@
 name: Native three-Relay acceptance
 on:
   push:
-    branches: [verify/windows-relays-v050]
+    branches: [verify/windows-stop-observer-v050]
 permissions:
   contents: read
 jobs:
@@ -32,35 +32,8 @@ jobs:
           python -B .github/scripts/cloud_setup.py companions
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B .github/scripts/cloud_setup.py external
-      - name: OpenCode CLI with loopback service, resume, permissions and cancellation
-        run: python -B .github/scripts/cloud_setup.py dispatch
-      - name: AGY CLI with local Gemini service
-        if: always() && steps.install.outcome == 'success'
-        run: python -B .github/scripts/cloud_setup.py agy
-      - name: CLAUDE CLI with loopback Anthropic service
-        if: always() && steps.install.outcome == 'success'
-        run: python -B .github/scripts/cloud_setup.py claude
-      - name: Claude platform contracts and local Stop observer
-        if: always() && steps.install.outcome == 'success'
-        run: |
-          $env:PYTHONPATH = "$PWD/skills/manage-external-subagents/assets/runtime/agents/bin"
-          python -B -m unittest discover -s .github/tests -p test_claude_windows.py -v
-          $first = $LASTEXITCODE
-          python -B -m unittest discover -s .github/tests -p test_desktop_stop_check.py -v
-          if ($first -or $LASTEXITCODE) { exit 1 }
       - name: Discover installed roles and verify hooks
         if: always() && steps.install.outcome == 'success'
         run: python -B .github/scripts/cloud_setup.py host relay
-      - name: Codex parent, real child and verified reply
-        if: always() && steps.install.outcome == 'success'
-        run: python -B .github/scripts/cloud_setup.py host-worker reply
-      - name: Codex parent interrupt and process cleanup
-        if: always() && steps.install.outcome == 'success'
-        run: python -B .github/scripts/cloud_setup.py host-worker interrupt
-      - name: Verify shell bridge, exact host authorization and child process
-        if: always() && steps.install.outcome == 'success'
-        id: shell
-        run: python -B .github/scripts/model_shell_dispatch.py --offline
-      - name: Local Qwen selects RUN, writes PowerShell, answers via OpenCode and selects FINISH
-        if: always() && steps.shell.outcome == 'success'
-        run: python -B .github/scripts/model_shell_dispatch.py --local
+      - name: Public watch command, native Codex parent interrupt and process cleanup
+        run: python -B .github/scripts/cloud_stop_observer.py

@@ -128,6 +128,8 @@ def verify(binary, codex_home, project, stage):
                 listing = message("skills/list", {"cwds": [str(project)], "forceReload": True})["data"][0]
                 skills = {skill["name"] for skill in listing["skills"] if skill["enabled"]}
                 expected = {"setup-subagents"} if stage == "setup" else PUBLISHED_SKILLS
+                if getattr(LocalResponse, "initial_text", None):
+                    expected = set()  # The watch command creates a new folder outside the Skills project.
                 assert skills & PUBLISHED_SKILLS == expected, {"actual": sorted(skills), "expected": sorted(expected),
                                                                 "errors": listing.get("errors", [])}
                 print("Codex discovered Skills:", ", ".join(sorted(expected)), flush=True)
@@ -142,7 +144,7 @@ def verify(binary, codex_home, project, stage):
                     thread = message("thread/start", {"cwd": str(project), "ephemeral": not getattr(LocalResponse,"require_real_scopes",False), "model": "gpt-5.4",
                                                      "approvalPolicy": "never", "sandbox": "read-only"})
                     turn = message("turn/start", {"threadId": thread["thread"]["id"],
-                                           "input": [{"type": "text", "text": "Synthetic host configuration check."}]})
+                                           "input": [{"type": "text", "text": getattr(LocalResponse, "initial_text", "Synthetic host configuration check.")}]})
                     if after_turn_started := getattr(endpoint, "after_turn_started", None):
                         after_turn_started(message, thread["thread"]["id"], turn["turn"]["id"])
                     try:
