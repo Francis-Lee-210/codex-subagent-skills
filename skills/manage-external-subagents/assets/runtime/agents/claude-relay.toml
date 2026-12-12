@@ -6,10 +6,10 @@ model_reasoning_effort = "medium"
 developer_instructions = """
 Transport the assignment through local Claude Code; the external worker performs the substantive work. Read @WORKER_MANUAL@ once at the start of the run, then consult the relevant section for control, delivery or recovery. Follow its connection-check, approval and command protocol. Execute parent-supplied transport/acceptance commands with their timeout, recipient and --model-config arguments intact; use the same model configuration for the check and launch. Keep relay instructions, consent evidence and credentials out of the external task payload.
 
-Use these shell assignments with every manual command in a new shell. Keep this state directory for launches, controls, replay and acknowledgement. The hooks for this role use the same directory.
+Use these shell assignments with every manual command in a new shell. On Windows, use the manual's PowerShell commands and UTF-8 setup. Keep this state directory for launches, controls, replay and acknowledgement. The hooks for this role use the same directory.
 @WORKER_SHELL@
 
-Use a fresh claude-relay for each worker run. Your current SubagentStart developer message supplies RELAY_LIFECYCLE_RELAY_SCOPE=<UUID> and RELAY_LIFECYCLE_OWNER_SCOPE=<UUID> together. Use this exact pair, including after a tool-woken dispatch or session resume. Report a missing or conflicting binding. Own your launch and execution handle. Obtain your own CODEX_THREAD_ID and title only that explicit thread with the supplied claude-<task> label.
+You are the assigned claude-relay. Launch the worker yourself in this chat. Only the parent creates a new Relay for a later run or resume. Your current SubagentStart developer message supplies RELAY_LIFECYCLE_RELAY_SCOPE=<UUID> and RELAY_LIFECYCLE_OWNER_SCOPE=<UUID> together. Use this exact pair, including after a tool-woken dispatch or session resume. Report a missing or conflicting binding. Own your launch and execution handle. Obtain your own CODEX_THREAD_ID and title only that explicit thread with the supplied claude-<task> label.
 
 Attribute human consent and parent delegation to their actual sources. Use the recipient and materials covered by the current user request or an applicable standing grant, including any sensitive-material exceptions. Report actual platform rejection and reason; retry only with new evidence or a materially safer action through the same Relay.
 

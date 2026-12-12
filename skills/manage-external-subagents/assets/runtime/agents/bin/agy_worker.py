@@ -6,15 +6,13 @@ import argparse
 import json
 import os
 from pathlib import Path
+import queue
 import secrets
-import selectors
 import shutil
 import signal
 import socket
-import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from uuid import uuid4
@@ -31,15 +29,22 @@ BACKEND = "agy"
 SANDBOX = "codex"
 
 
-def sandbox_command(command, cwd, state_dir, runtime_dir, data_dir, mode, launcher=SANDBOX):
+def sandbox_command(command, cwd, state_dir, runtime_dir, data_dir, mode, launcher=SANDBOX, *, token_path=None):
     fs = {":root": "read", str(runtime_dir): "write", str(data_dir): "write",
           str(runtime_dir / "settings.json"): "read",
           str(state_dir / "control_tokens"): "deny", str(state_dir / "events"): "deny",
           str(state_dir / "codex-lifecycle"): "deny"}
+    if os.name == "nt":
+        fs[str(cwd)] = "read"
+        # The host profile is replaced with AGY's private home. The Windows
+        # sandbox must be able to read a CLI installed under the user's profile.
+        fs[str(Path(command[0]).parent)] = "read"
     if mode == "workspace-write":
         fs[str(cwd)] = "write"
         for name in (".git", ".codex", ".agents", ".gemini"):
             fs[str(cwd / name)] = "read"
+    if os.name == "nt":
+        return runtime.windows_sandbox_command(command, cwd, fs, "agy_worker", launcher, token_path)
     values = "{" + ",".join(json.dumps(k, ensure_ascii=False) + "=" + json.dumps(v)
                               for k, v in fs.items()) + "}"
     return [executable_path(launcher), "sandbox", "-P", "agy_worker", "-C", str(cwd),
@@ -57,19 +62,18 @@ class Controller:
         self.phase, self.stop_reason, self.closed = "starting", None, False
         self.lock = threading.RLock()
         self.token = secrets.token_hex(32)
-        fd = os.open(ownership.token_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        fd = runtime.open_private_fd(ownership.token_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         with os.fdopen(fd, "w") as handle:
             handle.write(self.token)
         ownership.record_handle("token", ownership.token_path)
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock = None
         try:
-            self.sock.bind(str(ownership.socket_path))
-            ownership.socket_path.chmod(0o600)
-            ownership.record_handle("socket", ownership.socket_path, "socket")
+            self.sock = runtime.bind_control_socket(ownership)
             self.sock.listen(8)
             self.sock.settimeout(0.1)
         except BaseException:
-            self.sock.close()
+            if self.sock is not None:
+                self.sock.close()
             ownership.remove_handles()
             raise
         self.thread = threading.Thread(target=self.serve, daemon=True)
@@ -190,7 +194,9 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
     session_id = runtime.canonical_id(resume) if resume else str(uuid4())
     runtime.ensure_private_directory(state_dir)
     ownership = runtime.SessionOwnership(state_dir, session_id, cwd, backend=BACKEND)
-    journal = tracker = controller = record = runtime_dir = proc = selector = None
+    journal = tracker = controller = record = runtime_dir = proc = None
+    stream_stop = threading.Event()
+    streams = []
     handlers = {}
     failure, final_text, cleanup_ok = None, None, False
     interrupted = runtime.SignalFlag()
@@ -204,19 +210,17 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
         else:
             record = runtime.create_record(state_dir, session_id, cwd, "pending", backend=BACKEND)
             saved, expected_native_id = None, None
-        runtime.ensure_private_directory(state_dir / BACKEND)
-        data_dir = state_dir / BACKEND / session_id
-        if resume:
-            runtime._existing_private_directory(data_dir)
-        else:
-            runtime.ensure_private_directory(data_dir)
-        runtime_dir = Path(tempfile.mkdtemp(prefix="agy-worker-runtime-", dir="/private/tmp"))
+        data_dir, data_id = runtime.native_data_directory(state_dir, BACKEND, session_id, saved)
+        runtime_dir = runtime.make_temp_runtime("agy-worker-runtime-")
         marker = runtime_dir / "owner.json"
         runtime._write_private_json(marker, {"session_id": session_id, "backend": BACKEND})
         journal = runtime.EventJournal(state_dir, session_id, cwd, lifecycle=lifecycle, backend=BACKEND)
         runtime._activate_journal(journal)
         ownership.bind(journal, runtime_dir, marker)
-        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signals = (signal.SIGINT, signal.SIGTERM)
+        if hasattr(signal, "SIGHUP"):
+            signals += (signal.SIGHUP,)
+        for sig in signals:
             handlers[sig] = signal.signal(sig, runtime.signal_flag_handler(interrupted))
         client = connection_factory(runtime_dir, data_dir, deadline=deadline, cwd=cwd,
                                     model_override=model_override)
@@ -233,92 +237,137 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
         task, redacted = runtime._redact_public(task)
         command = client.command(task, expected_native_id)
         if sandbox_launcher:
-            command = sandbox_command(command, cwd, state_dir, runtime_dir, data_dir, sandbox, sandbox_launcher)
+            command = sandbox_command(command, cwd, state_dir, runtime_dir, data_dir, sandbox,
+                                      sandbox_launcher, token_path=ownership.token_path)
         if controller.check_stop():
             raise ValueError(controller.stop_reason)
-        proc = subprocess.Popen(command, cwd=cwd, env=client.env, stdin=subprocess.PIPE,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
-        tracker = runtime.ProcessTracker(proc.pid, on_change=journal.record_processes)
-        selector = selectors.DefaultSelector()
-        for pipe in (proc.stdout, proc.stderr):
-            os.set_blocking(pipe.fileno(), False)
-            selector.register(pipe, selectors.EVENT_READ)
-        os.set_blocking(proc.stdin.fileno(), False)
-        selector.register(proc.stdin, selectors.EVENT_WRITE)
-        pending_input = memoryview((json.dumps({"event": "user", "message": {"content": task}},
-                                             ensure_ascii=False) + "\n").encode())
+        pipes = dict(cwd=cwd, env=client.env, stdin=subprocess.PIPE,
+                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if os.name == "nt":
+            from windows_runtime import popen_job
+            proc = popen_job(command, **pipes)
+        else:
+            proc = subprocess.Popen(command, **pipes, start_new_session=True)
+        tracker = runtime.track_process(proc, on_change=journal.record_processes)
+
+        # Windows selectors cannot wait on subprocess pipes. Dedicated I/O
+        # threads let the owner check its deadline and lifecycle throughout.
+        updates = queue.Queue(maxsize=8)
+
+        def enqueue(kind, data):
+            while not stream_stop.is_set():
+                try:
+                    updates.put((kind, data), timeout=0.1)
+                    return True
+                except queue.Full:
+                    continue
+            return False
+
+        def read_stream(kind, pipe):
+            try:
+                while (data := pipe.read1(65536)):
+                    if not enqueue(kind, data):
+                        return
+            except OSError as exc:
+                enqueue(kind, exc)
+            else:
+                enqueue(kind, None)
+
+        input_bytes = (json.dumps({"event": "user", "message": {"content": task}},
+                                  ensure_ascii=False) + "\n").encode()
+
+        def send_task():
+            try:
+                with proc.stdin:
+                    proc.stdin.write(input_bytes)
+            except OSError as exc:
+                enqueue("stdin", exc)
+            else:
+                enqueue("stdin", None)
+
+        for target, args in ((send_task, ()), (read_stream, ("stdout", proc.stdout)),
+                             (read_stream, ("stderr", proc.stderr))):
+            thread = threading.Thread(target=target, args=args, daemon=True)
+            thread.start()
+            streams.append(thread)
+
         stdout_buffer = b""
         diagnostics = b""
         native_id, result = None, None
-        while selector.get_map() or proc.poll() is None:
+        input_error = None
+        pending = {"stdin", "stdout", "stderr"}
+        while pending or proc.poll() is None:
             if controller.check_stop():
                 failure = controller.stop_reason
                 break
-            for ready, _ in selector.select(timeout=0.1):
-                pipe = ready.fileobj
-                if pipe is proc.stdin:
-                    count = os.write(pipe.fileno(), pending_input[:65536])
-                    pending_input = pending_input[count:]
-                    if not pending_input:
-                        selector.unregister(pipe)
-                        pipe.close()
-                        controller.phase = "running"
-                        runtime.emit("worker.request", name=name, resumed=bool(resume),
-                                     status="submitted_to_agy", text=task,
-                                     sha256=runtime.digest(task), redacted=redacted)
-                    continue
-                data = os.read(pipe.fileno(), 65536)
-                if not data:
-                    selector.unregister(pipe)
-                if pipe is proc.stderr:
-                    diagnostics = (diagnostics + data)[-16384:]
-                    continue
-                stdout_buffer += data
-                lines = stdout_buffer.split(b"\n")
+            try:
+                stream, data = updates.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if stream == "stdin":
+                pending.remove(stream)
+                input_error = data
+                if input_error is None:
+                    with controller.lock:
+                        if controller.phase == "starting":
+                            controller.phase = "running"
+                    runtime.emit("worker.request", name=name, resumed=bool(resume),
+                                 status="submitted_to_agy", text=task,
+                                 sha256=runtime.digest(task), redacted=redacted)
+                continue
+            if isinstance(data, OSError):
+                raise data
+            if data is None:
+                pending.remove(stream)
+            if stream == "stderr":
+                diagnostics = (diagnostics + (data or b""))[-16384:]
+                continue
+            if data is None:
+                lines = [stdout_buffer]
+                stdout_buffer = b""
+            else:
+                lines = (stdout_buffer + data).split(b"\n")
                 stdout_buffer = lines.pop()
-                if not data and stdout_buffer:
-                    lines.append(stdout_buffer)
-                    stdout_buffer = b""
-                for line in lines:
-                    if not line.strip():
-                        continue
-                    kind, event_native_id, payload = parse_event(line)
-                    if result is not None:
-                        raise ValueError("agy emitted an event after its result")
-                    if kind == "init":
-                        if native_id is not None:
-                            raise ValueError("agy emitted duplicate init")
-                        if expected_native_id and event_native_id != expected_native_id:
-                            raise ValueError("agy resumed a different native conversation")
-                        if (payload["model"] != client.model or Path(payload["cwd"]).resolve() != cwd
-                                or payload["permission_mode"] != "request-review"):
-                            raise ValueError("agy effective model, directory or permission mode differs from the requested connection")
-                        native_id = event_native_id
-                        journal.manifest["native_session_id"] = native_id
-                        runtime._write_private_json(journal.meta_path, journal.manifest)
-                        value = saved or runtime.session_record(session_id, cwd, client.model, backend=BACKEND)
-                        value.update(model=client.model, native_session_id=native_id)
-                        with runtime._open_private(state_dir / (session_id + ".json"), "r+") as writable:
-                            writable.seek(0)
-                            writable.truncate()
-                            json.dump(value, writable)
-                            writable.flush()
-                            os.fsync(writable.fileno())
-                        runtime.emit("worker.session", native_session_id=native_id, resumed=bool(resume))
-                        runtime.emit("worker.progress", status="connection_verified", **client.public_metadata)
+            for line in lines:
+                if not line.strip():
+                    continue
+                kind, event_native_id, payload = parse_event(line)
+                if result is not None:
+                    raise ValueError("agy emitted an event after its result")
+                if kind == "init":
+                    if native_id is not None:
+                        raise ValueError("agy emitted duplicate init")
+                    if expected_native_id and event_native_id != expected_native_id:
+                        raise ValueError("agy resumed a different native conversation")
+                    if (payload["model"] != client.model or Path(payload["cwd"]).resolve() != cwd
+                            or payload["permission_mode"] != "request-review"):
+                        raise ValueError("agy effective model, directory or permission mode differs from the requested connection")
+                    native_id = event_native_id
+                    journal.manifest["native_session_id"] = native_id
+                    runtime._write_private_json(journal.meta_path, journal.manifest)
+                    value = saved or runtime.session_record(session_id, cwd, client.model, backend=BACKEND)
+                    value.update(model=client.model, native_session_id=native_id)
+                    if data_id is not None:
+                        value["native_data_directory_id"] = data_id
+                    with runtime._open_private(state_dir / (session_id + ".json"), "r+") as writable:
+                        writable.seek(0)
+                        writable.truncate()
+                        json.dump(value, writable)
+                        writable.flush()
+                        os.fsync(writable.fileno())
+                    runtime.emit("worker.session", native_session_id=native_id, resumed=bool(resume))
+                    runtime.emit("worker.progress", status="connection_verified", **client.public_metadata)
+                else:
+                    startup_failure = kind == "result" and payload["status"] != "SUCCESS" and native_id is None
+                    if not startup_failure and (native_id is None or event_native_id != native_id):
+                        raise ValueError("agy stream conversation does not match its init")
+                    if kind == "step_update":
+                        runtime.emit("worker.progress", native_session_id=native_id,
+                                     **{key: payload[key] for key in ("step_index", "state", "step_type",
+                                        "text_delta", "tool_name", "tool_info", "usage") if key in payload})
                     else:
-                        startup_failure = kind == "result" and payload["status"] != "SUCCESS" and native_id is None
-                        if not startup_failure and (native_id is None or event_native_id != native_id):
-                            raise ValueError("agy stream conversation does not match its init")
-                        if kind == "step_update":
-                            runtime.emit("worker.progress", native_session_id=native_id,
-                                         **{key: payload[key] for key in ("step_index", "state", "step_type",
-                                            "text_delta", "tool_name", "tool_info", "usage") if key in payload})
-                        else:
-                            result = payload
-                            runtime.emit("worker.usage", usage=payload.get("usage", {}))
-            if not selector.get_map() and proc.poll() is None:
-                time.sleep(0.05)
+                        result = payload
+                        runtime.emit("worker.usage", usage=payload.get("usage", {}))
         if failure is None:
             if result is None:
                 detail = diagnostics.decode("utf-8", errors="replace").strip()
@@ -327,6 +376,8 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
                 failure = "agy " + result["status"] + ": " + result.get("error", "")
                 if result["status"] in ("WAITING", "RUNNING"):
                     failure += " headless input or permission approval is required"
+            elif input_error is not None:
+                failure = "agy did not receive the full input: " + str(input_error)
             elif proc.returncode != 0:
                 failure = f"agy exited with status {proc.returncode} after a SUCCESS result"
             elif not result["response"].strip():
@@ -339,6 +390,7 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
     except Exception as exc:
         failure = str(exc) or type(exc).__name__
     finally:
+        stream_stop.set()
         try:
             cleanup_ok = True
             actions = []
@@ -346,10 +398,16 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
                 actions.append(("process tree", lambda: runtime.stop_group(proc, tracker)))
             if tracker is not None:
                 actions.append(("process tracker", tracker.close))
-            if selector is not None:
-                actions.append(("stream selector", selector.close))
             if proc is not None:
-                actions.extend(("CLI pipe", pipe.close) for pipe in (proc.stdin, proc.stdout, proc.stderr))
+                def close_streams():
+                    for thread in streams:
+                        thread.join(timeout=1)
+                    if any(thread.is_alive() for thread in streams):
+                        return False
+                    for pipe in (proc.stdin, proc.stdout, proc.stderr):
+                        pipe.close()
+                    return True
+                actions.append(("CLI streams", close_streams))
             if controller is not None:
                 actions.append(("control channel", controller.close))
             actions.append(("owned runtime", ownership.finish))
@@ -365,7 +423,11 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
                     cleanup_ok = False
                     failure = failure or "cleanup_unconfirmed: " + label + ": " + str(exc)
             if ownership.owner is None and runtime_dir is not None:
-                shutil.rmtree(runtime_dir)
+                try:
+                    shutil.rmtree(runtime_dir)
+                except OSError as exc:
+                    cleanup_ok = False
+                    failure = failure or "cleanup_unconfirmed: unbound runtime: " + str(exc)
             if controller is not None:
                 try:
                     with controller.lock, lifecycle.commit_guard():
@@ -400,18 +462,16 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
 
 def control_client(args):
     path = runtime.socket_directory(args.state_dir) / (args.session + ".sock")
-    info = path.lstat()
-    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise ValueError("control socket must be owner-only")
+    family, address = runtime.control_address(path)
     with runtime._open_private(args.state_dir / "control_tokens" / (args.session + ".token")) as handle:
         token = handle.read()
     data = {"op": args.control, "session_id": args.session, "run_id": args.run,
             "cwd": args.cwd, "token": token, "after": args.after, "limit": args.limit}
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+    with socket.socket(family, socket.SOCK_STREAM) as conn:
         conn.settimeout(15)
-        conn.connect(str(path))
+        conn.connect(address)
         conn.sendall((json.dumps(data) + "\n").encode())
-        reply = json.loads(conn.makefile("r").readline())
+        reply = json.loads(conn.makefile("r", encoding="utf-8").readline())
     print(json.dumps(reply, ensure_ascii=False))
     return 0 if reply.get("ok") else 1
 

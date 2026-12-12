@@ -1,24 +1,41 @@
 # 本地 Codex 接入外部 CLI
 
-原生 Windows 可接入 OpenCode V2，macOS 支持 OpenCode、Claude Code 和 AGY。需要本机 Codex CLI、Python 3.11+ 和选定的 CLI。
+**简体中文** · [English](supported-clis.en.md)
+
+原生 Windows 和 macOS 均支持 OpenCode V2、Claude Code 和 Antigravity CLI（AGY）。准备本机 Codex CLI、Python 3.11+ 和想接入的 CLI 即可。WSL 的外部 Relay 尚待适配。
 
 安装脚本解析当前 `CODEX_HOME`，默认使用 `~/.codex`。指定其他安装时加 `--codex-home /absolute/path`，并在验收时打开使用同一配置位置的 Codex。
 
-在原生 Windows PowerShell 中，从本 Skill 目录运行以下命令。先确认 OpenCode 自己能使用选定的供应商。
+## 在 Windows 上安装
+
+使用 Windows 原生 Python 和 PowerShell。从本 Skill 目录运行 `py -3 --version`，确认版本至少为 3.11。安装器需要实际的 `codex.exe` 和所选 CLI 的 `.exe` 文件，也会尝试在 npm 的 Codex 平台包中查找 `codex.exe`。若只找到 `.cmd` 或 `.ps1` 启动脚本，请先在同一 PowerShell 窗口指定原生程序的绝对路径，例如 `$env:EXTERNAL_SUBAGENT_CLAUDE_BIN = 'C:\Tools\claude.exe'`。将示例路径替换为实际位置。其他 CLI 对应的变量见下文。
+
+先按下文准备连接，再选一条命令预览。预览会列出目标文件，保留现有安装。
+
+| 选用的 CLI | PowerShell 预览命令 |
+| --- | --- |
+| `opencode.exe`，沿用已有 API | `py -3 -X utf8 -B .\scripts\manage_relays.py install opencode --connection configured` |
+| `opencode.exe`，内置免费模型 | `py -3 -X utf8 -B .\scripts\manage_relays.py install opencode --connection free` |
+| `claude.exe`，直连 API | `py -3 -X utf8 -B .\scripts\manage_relays.py install claude --connection direct` |
+| `claude.exe`，沿用 CC Switch | `py -3 -X utf8 -B .\scripts\manage_relays.py install claude --connection cc-switch` |
+| `agy.exe`，继承 `GEMINI_API_KEY` | `py -3 -X utf8 -B .\scripts\manage_relays.py install agy --connection configured` |
+
+新 Relay 默认沿用 Codex 的沙箱。三种 Relay 都可以单独选用 `--windows-sandbox elevated`，其他任务继续使用原设置。初次设置可能需要管理员批准。更新时省略这个选项会保留该 Relay 的选择，传入 `--windows-sandbox host` 可恢复跟随宿主。
+
+确认预览后，给同一条命令追加 `--apply`，再用 `doctor` 检查该角色。例如，选用 Claude 直连时执行以下两步。
 
 ```powershell
-py -3 -B .\scripts\manage_relays.py install opencode --connection configured
-py -3 -B .\scripts\manage_relays.py install opencode --connection configured --apply
-py -3 -B .\scripts\manage_relays.py doctor opencode
+py -3 -X utf8 -B .\scripts\manage_relays.py install claude --connection direct --apply
+py -3 -X utf8 -B .\scripts\manage_relays.py doctor claude
 ```
 
-Windows 11 ARM64 和 Windows Server 2025 x64 均用 `elevated` 沙箱完成了 OpenCode 2.4.2 的实际派发。Windows 11 的 MXC 云机在同版 OpenCode 进入项目目录时返回 `EPERM`。安装器沿用现有沙箱设置。第二条命令在用户确认预览后运行。如果 OpenCode 在 MXC 下启动时报告工作区访问错误，可以向用户提供仅为 OpenCode 启用 `elevated` 沙箱的选项。在上述两条 `install` 命令中追加 `--windows-sandbox elevated`。Codex 可能需要管理员批准完成该沙箱的初次设置。以后用 `--windows-sandbox host` 恢复跟随宿主。同一个 Codex home 的新聊天中，审核已安装的 hooks，再验证一次实际派发。
+若 Windows 11 上的 OpenCode 2.4.2 在 MXC 中进入项目时报 `EPERM`，可在预览和应用时都加上 `--windows-sandbox elevated`。完成离线诊断后，在同一 Codex home 的新聊天中按下文检查 hooks 和实际派发。
 
 ## 在 CLI 里准备连接
 
 ### Claude Code + DeepSeek 或自带 API
 
-在 Claude Code 里使用 Anthropic 兼容 API 时，连接和模型由 Claude 用户配置的 `env` 提供。让用户在本机直接填 Key。标准 macOS 用户配置文件是 `~/.claude/settings.json`，已有 `CLAUDE_CONFIG_DIR` 时用相应的 `settings.json`。将需要的键合并到 `env`。以下是 DeepSeek 当前提供的主要字段示例，模型和其他支持字段以供应商说明为准。[DeepSeek 官方接入说明](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/) · [Claude Code 设置](https://code.claude.com/docs/en/settings)
+直连 Anthropic 兼容 API 时选择 `--connection direct`。将需要的键合并到 Claude 用户配置的 `env`，让用户在本机直接填 Key。Windows 默认配置文件是 `%USERPROFILE%\.claude\settings.json`，macOS 默认是 `~/.claude/settings.json`。已有 `CLAUDE_CONFIG_DIR` 时用相应的 `settings.json`。以下以 DeepSeek 为例，模型和其他支持字段以供应商说明为准。[DeepSeek 官方接入说明](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/) · [Claude Code 设置](https://code.claude.com/docs/en/settings)
 
 ```json
 {
@@ -30,7 +47,9 @@ Windows 11 ARM64 和 Windows Server 2025 x64 均用 `elevated` 沙箱完成了 O
 }
 ```
 
-确认密钥只留在用户主目录的私有 CLI 配置，文件权限可以设为 `0600`。如果已有 Anthropic 直连，通过其支持的 `ANTHROPIC_API_KEY` 配置方式继续用原连接。使用环境变量时，确认它们同样存在于启动 Relay 的 Codex 进程。终端里临时导出的值只对子进程可见。直连模式会核对相关项目配置，以免实际地址或凭据与用户连接冲突。依赖 CC Switch 的用户保留现有选择，安装时使用 `--connection cc-switch`，随后用 worker 的 `--connection-check` 核对当前接收方。Claude Code 的订阅登录、OAuth 和自动切换代理需要专用适配。
+用 Windows 文件权限或 macOS 的 `0600` 保护配置文件。已有 Anthropic 直连可沿用 `ANTHROPIC_API_KEY`。使用环境变量时，确认启动 Relay 的 Codex 进程能继承它们。直连模式会核对相关项目配置，以免地址或凭据与用户连接冲突。依赖 CC Switch 的用户保留现有选择，安装时使用 `--connection cc-switch`，随后用 worker 的 `--connection-check` 核对当前接收方。Claude Code 的订阅登录、OAuth 和自动切换代理需要专用适配。
+
+在 Windows 上，建议把项目放在 `C:\work\project` 这类普通开发目录。Claude Code 2.1.332 在 `elevated` 沙箱下可能无法检查 `%LOCALAPPDATA%\Temp` 等目录的上级路径，导致工具在请求批准前就失败。遇到这种情况，请在可访问的开发目录里准备项目副本，开启新会话并核对实际文件结果。保留原目录的权限设置。使用 Bash 或 Monitor 时还需 [Git for Windows](https://code.claude.com/docs/en/setup)。
 
 ### OpenCode + 内置免费 DeepSeek
 
@@ -65,9 +84,9 @@ Windows 11 ARM64 和 Windows Server 2025 x64 均用 `elevated` 沙箱完成了 O
 
 ### Antigravity CLI
 
-用 `agy --version` 核对 CLI，本套适配已在 1.5.25 验收。`agy-relay` 通过 Google Gemini Developer API 使用固定模型 `gemini-4-hydrogen`。从用户自己的 Google AI Studio 项目获取 API key，并核对该项目的实际计费档。可沿用已有的 `GEMINI_API_KEY` 环境变量，确保执行 Relay 的 shell 能收到它。终端临时设置的变量只对子进程可见。[Antigravity CLI 和 API Key](https://antigravity.google/docs/install/) · [Gemini 模型价格](https://ai.google.dev/gemini-api/docs/pricing#gemini-4-hydrogen)
+用 `agy --version` 核对 CLI。`agy-relay` 通过 Google Gemini Developer API 使用固定模型 `gemini-4-hydrogen`。从用户自己的 Google AI Studio 项目获取 API Key，并核对该项目的实际计费档。在 Windows 上选 `--connection configured`，让启动 Relay 的进程继承 `GEMINI_API_KEY`。只在某个终端中临时设置变量时，已打开的 Codex 桌面应用无法收到它。可在 Relay 的 PowerShell 中用 `[bool]$env:GEMINI_API_KEY` 检查是否有值，避免显示密钥。[Antigravity CLI 和 API Key](https://antigravity.google/docs/install/) · [Gemini 模型价格](https://ai.google.dev/gemini-api/docs/pricing#gemini-4-hydrogen)
 
-用户选择 macOS 钥匙串时，可沿用其选定的条目，或让用户在自己的终端用隐藏输入创建。以下用 `my-agy-gemini` 作为示例服务名，两条命令应使用同一个名称。
+macOS 也可以继承环境变量。仅限 macOS 的钥匙串选项可沿用已有条目，或在终端用隐藏输入创建。以下用 `my-agy-gemini` 作为示例服务名，两条命令应使用同一个名称。先将 `relay_manager` 设为本 Skill 中 `scripts/manage_relays.py` 的绝对路径。
 
 ```sh
 security add-generic-password -a "$USER" -s my-agy-gemini -U -w
@@ -80,7 +99,7 @@ python3.13 -B "$relay_manager" install agy --agy-keychain-service my-agy-gemini
 
 ## 安装、修改或移除 Relay
 
-将 `relay_manager` 赋值为本 Skill 中 `scripts/manage_relays.py` 的绝对路径。在新 shell 中重复使用同一个路径。用正在使用的 Python 3.11+ 运行以下命令。
+以下为 macOS 示例。将 `relay_manager` 赋值为本 Skill 中 `scripts/manage_relays.py` 的绝对路径，使用 Python 3.11+。在 Windows 上，将 `python3.13 -B "$relay_manager"` 换成 `py -3 -X utf8 -B .\scripts\manage_relays.py`。
 
 ```sh
 python3.13 -B "$relay_manager" status
@@ -107,4 +126,14 @@ python3.13 -B "$relay_manager" remove opencode
 
 1. 从同一个 Codex home 开新聊天，确认已加载所选角色，并在 Codex CLI 的 `/hooks` 或桌面 **Settings → Hooks** 审查和信任新增或变动的 lifecycle hooks。若项目配置或管理员禁用了 hooks，使用 Codex 提供的配置入口处理当前工作环境。[Codex hooks](https://developers.openai.com/codex/hooks/)
 2. 在空测试目录，明确实际接收方和测试内容，使用已有授权向所选 CLI 委派「原样返回 `relay-ok-731`」。建议用只读范围。Claude 先按已安装角色指向的手册运行 `--connection-check`，OpenCode 核对 `connection_verified`。每次派发或恢复使用新的 Relay 及匹配的 `SubagentStart` scope。
-3. 核对外部 worker 返回的 `run_ref`、实际连接、`worker.final` 和 Codex 聊天显示的原文。按 worker 手册读取完整事件并核验哈希，在回传前执行 ACK。对 AGY，Relay 的最终消息只显示 `worker.final.text` 原文，进度、run reference 和校验结果放在过程消息。需要验证停止时，让测试运行保持活动，再观察 Codex Stop 或等价的宿主中断有没有取消正确任务并清理其进程。将检查结果逐项报告，桌面按钮、运行中控制、后台权限和恢复各自以实际测试为准。
+3. 核对外部 worker 返回的 `run_ref`、实际连接、`worker.final` 和 Codex 聊天显示的原文。按 worker 手册读取完整事件并核验哈希，在回传前执行 ACK。对 AGY，Relay 的最终消息只显示 `worker.final.text` 原文，进度、运行引用和校验结果放在过程消息。
+
+在 Windows 上恢复会话时，保留同一 Windows 账号、Relay 安装、工作目录和会话 UUID。各 CLI 的原生会话数据保存在 `%LOCALAPPDATA%\CodexExternalSubagent\` 下。更新时请保留这个目录和 Codex home 中的 Relay 状态。
+
+## Windows 验收范围
+
+Windows 11 ARM64 和 Windows Server 2025 x64 均通过了[三种原生 CLI 的 `elevated` 沙箱测试](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48933750714)。Claude Code 2.1.332 和 AGY 1.5.29 连接本机模拟接口，未使用真实付费账号。测试覆盖各自支持的权限处理、会话恢复和取消清理。OpenCode 2.4.2 还通过了[两个平台的匿名推理步骤](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48928569471)。该链接指向较早的一轮测试，Claude 的问题随后已修复。
+
+在独立测试中，本地 Qwen 在两种架构上均判断了启动时机，生成由 Codex 实际执行的 PowerShell 命令，并通过 OpenCode 回答算术题。父回合和 API 消息封装由脚本驱动。[随包分发的停止观察器](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48934450644)在两台云机上均核对了被中断的回合并确认清理。
+
+Codex app-server 的 `turn/interrupt` 已通过验证。Windows 桌面 Stop 按钮仍待手动验证。若已安装 OpenCode Relay，可按[桌面 Stop 指南](desktop-stop.zh-CN.md)检查按钮和进程清理。

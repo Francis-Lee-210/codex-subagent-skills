@@ -37,6 +37,12 @@ def verify():
             return subprocess.run([sys.executable, "-B", str(script), *args], cwd=home,
                                   env=env, check=check, text=True, encoding="utf-8", stdout=subprocess.PIPE)
 
+        benchmark = root / "docs/benchmark"
+        env["TMPDIR"] = env["TMP"] = env["TEMP"] = str(home)
+        run(benchmark / "fixtures.py")
+        run(benchmark / "summary.py")
+        print("Benchmark input hashes and anonymized attempt counts passed.", flush=True)
+
         installer = setup / "scripts/install_companions.py"
         install = ["--dest", str(dest), *companions]
         run(installer, *install)
@@ -76,16 +82,23 @@ def verify():
         if sys.platform in ("darwin", "win32"):
             manager = dest / "manage-external-subagents/scripts/manage_relays.py"
             env.update(EXTERNAL_SUBAGENT_OPENCODE_BIN=sys.executable, EXTERNAL_SUBAGENT_CODEX_BIN=sys.executable)
-            run(manager, "install", "opencode", "--apply")
-            run(manager, "doctor", "opencode")
+            for cli in ("opencode", "claude", "agy"):
+                env[f"EXTERNAL_SUBAGENT_{cli.upper()}_BIN"] = sys.executable
+                options = ["--windows-sandbox", "elevated"] if sys.platform == "win32" and cli == "agy" else []
+                run(manager, "install", cli, *options, "--apply")
+                run(manager, "doctor", cli)
+            run(manager, "doctor")
+            run(manager, "remove", "claude", "--apply")
+            run(manager, "doctor")
+            assert not (config / "agents/claude-relay.toml").exists()
             (config / "hooks.json").unlink()
             assert run(manager, "doctor", "opencode", check=False).returncode != 0, "Missing hooks went undetected"
-            print("OpenCode offline Relay diagnosis passed.")
+            print("All three offline Relay installations, shared hooks and diagnosis passed.")
 
         if sys.platform == "win32":
             runtime = dest / "manage-external-subagents/assets/runtime/agents/bin"
             subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(root / ".github/tests"),
-                            "-p", "test_windows_runtime.py", "-v"], cwd=home, check=True,
+                            "-p", "test_*.py", "-v"], cwd=home, check=True,
                            env={**env, "PYTHONPATH": str(runtime)})
 
 

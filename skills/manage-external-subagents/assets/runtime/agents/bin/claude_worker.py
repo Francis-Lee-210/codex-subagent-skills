@@ -17,10 +17,8 @@ import secrets
 import signal
 import shutil
 import socket
-import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from uuid import uuid4
@@ -222,40 +220,21 @@ class Controller:
         self.path = self.ownership.socket_path
         self.token_path = self.ownership.token_path
         self.token = secrets.token_hex(32)
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        created = []
+        self.sock = None
         try:
-            fd = os.open(self.token_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
-            token_info = os.fstat(fd)
-            created.append((self.token_path, token_info.st_dev, token_info.st_ino))
-            try:
+            fd = worker_runtime.open_private_fd(self.token_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as token_file:
                 self.ownership.record_handle("token", self.token_path)
-                with os.fdopen(fd, "w", encoding="ascii") as token_file:
-                    fd = None
-                    token_file.write(self.token)
-                    token_file.flush()
-                    os.fsync(token_file.fileno())
-            finally:
-                if fd is not None:
-                    os.close(fd)
-            if self.path.exists() or self.path.is_symlink():
-                raise ValueError("control socket already exists")
-            self.sock.bind(str(self.path))
-            socket_info = self.path.lstat()
-            created.append((self.path, socket_info.st_dev, socket_info.st_ino))
-            self.path.chmod(0o600)
-            self.ownership.record_handle("socket", self.path, "socket")
+                token_file.write(self.token)
+                token_file.flush()
+                os.fsync(token_file.fileno())
+            self.sock = worker_runtime.bind_control_socket(self.ownership)
             self.sock.listen(8)
             self.sock.settimeout(0.25)
         except BaseException:
-            self.sock.close()
-            for path, device, inode in reversed(created):
-                try:
-                    info = path.lstat()
-                    if (info.st_dev, info.st_ino, info.st_uid) == (device, inode, os.getuid()):
-                        path.unlink()
-                except FileNotFoundError:
-                    pass
+            if self.sock is not None:
+                self.sock.close()
+            self.ownership.remove_handles()
             if self._owns_guard:
                 self.ownership.close()
             raise
@@ -296,10 +275,15 @@ class Controller:
         if isinstance(value, list):
             return any(self.protects_input(item) for item in value)
         if isinstance(value, str):
+            text = os.path.normcase(value)
+            if os.name == "nt" and any(var in text for var in (
+                    "$env:claude_code_tmpdir", "$env:tmpdir", "$env:temp", "$env:tmp",
+                    "%claude_code_tmpdir%", "%tmpdir%", "%temp%", "%tmp%")):
+                return True
             for protected in self.protected_paths:
                 # Include its containing runtime path to cover directory/glob reads.
-                if (str(protected) in value or str(protected.parent) in value
-                        or protected.name in value or "$CLAUDE_CODE_TMPDIR" in value or "$TMPDIR" in value):
+                if (os.path.normcase(str(protected.parent)) in text or protected.name in text
+                        or "$CLAUDE_CODE_TMPDIR" in value or "$TMPDIR" in value):
                     return True
             try:
                 candidate = (Path(self.cwd) / value).expanduser().resolve()
@@ -397,6 +381,33 @@ class Controller:
         with self.terminal_lock:
             return self.input_failure
 
+    def _write_windows_pipe(self, fd, payload, deadline):
+        # select() only accepts sockets on Windows. Bound even an anonymous
+        # pipe write on Python 3.11, where set_blocking cannot change its mode.
+        # After a timeout no other request may interleave with the pending
+        # frame. The main loop terminates the Job, releasing the blocked writer.
+        done = queue.Queue(maxsize=1)
+        def write():
+            try:
+                pending = memoryview(payload)
+                while pending:
+                    size = os.write(fd, pending)
+                    if size <= 0:
+                        raise OSError("Claude input stream closed")
+                    pending = pending[size:]
+            except OSError as exc:
+                done.put(exc)
+            else:
+                done.put(None)
+        threading.Thread(target=write, daemon=True).start()
+        try:
+            error = done.get(timeout=max(0, deadline - time.monotonic()))
+        except queue.Empty:
+            error = TimeoutError("Claude input write timed out")
+        if error is not None:
+            self.record_input_failure("Claude input write failed: " + str(error))
+            raise error
+
     def send(self, value, before_write=None):
         deadline = time.monotonic() + 5
         if not self.stdin_lock.acquire(timeout=max(0, deadline - time.monotonic())):
@@ -404,6 +415,8 @@ class Controller:
         try:
             if self.proc is None or self.proc.poll() is not None or self.proc.stdin.closed:
                 raise ValueError("Claude is no longer accepting input")
+            if os.name == "nt" and self.get_input_failure():
+                raise ValueError("Claude input stream failed")
             if before_write is not None:
                 before_write(deadline)
             payload = (json.dumps(value, ensure_ascii=False) + "\n").encode("utf-8")
@@ -416,6 +429,8 @@ class Controller:
                 self.proc.stdin.write(payload.decode("utf-8"))
                 self.proc.stdin.flush()
                 return
+            if os.name == "nt":
+                return self._write_windows_pipe(fd, payload, deadline)
             os.set_blocking(fd, False)
             while payload:
                 remaining = deadline - time.monotonic()
@@ -686,8 +701,12 @@ def claude_command(name, sandbox, session_id, resume, executable, plugin_dirs=()
            "--output-format", "stream-json", "--replay-user-messages",
            "--forward-subagent-text", "--permission-mode", "manual",
            "--permission-prompt-tool", "stdio", *connection.model_args(), "--name", name,
-           "--settings", str(settings_path), "--system-prompt-snapshot", "off",
+           "--settings", connection.settings_argument(settings_path), "--system-prompt-snapshot", "off",
            "--append-system-prompt", "All Agent children and grandchildren must use claude- names. Respect the current task scope and configured agent models."]
+    if os.name == "nt":
+        # A resumed transcript lives in a per-session, sandbox-writable home.
+        # Only the host's preflight can supply the user's connection settings.
+        cmd += ["--setting-sources", "project,local"]
     if sandbox == "read-only":
         cmd += ["--disallowedTools", "Edit,Write,NotebookEdit,MultiEdit"]
     for path in plugin_dirs:
@@ -700,27 +719,30 @@ def claude_command(name, sandbox, session_id, resume, executable, plugin_dirs=()
     return cmd
 
 
-def sandbox_command(command, cwd, state_dir, runtime_dir, mode, launcher=SANDBOX):
+def sandbox_command(command, cwd, state_dir, runtime_dir, mode, launcher=SANDBOX, *,
+                    data_dir=None, token_path=None):
     """Confine the complete Claude process, including tools, hooks and MCPs."""
-    claude_home = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude")).expanduser().resolve()
     fs = {":root": "read", str(runtime_dir): "write",
-          str(claude_home / "projects"): "write",
-          str(claude_home / "sessions"): "write",
-          str(claude_home / "file-history"): "write",
-          str(claude_home / "session-env"): "write",
-          str(claude_home / "shell-snapshots"): "write",
-          str(claude_home / "tasks"): "write",
-          str(claude_home / "telemetry"): "write",
-          str(claude_home / "cache"): "write",
           str(state_dir / "control_tokens"): "deny",
           str(state_dir / "events"): "deny",
           str(state_dir / "codex-lifecycle"): "deny"}
+    if os.name == "nt":
+        if data_dir is None:
+            raise ValueError("a private Claude session directory is required for the Windows sandbox")
+        fs[str(data_dir)] = "write"
+        fs[str(cwd)] = "read"
+    else:
+        claude_home = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude")).expanduser().resolve()
+        for name in ("projects", "sessions", "file-history", "session-env", "shell-snapshots",
+                     "tasks", "telemetry", "cache"):
+            fs[str(claude_home / name)] = "write"
     if mode == "workspace-write":
         fs[str(cwd)] = "write"
         for protected in (".git", ".codex", ".agents", ".claude"):
             fs[str(cwd / protected)] = "read"
-    # Only the CLI's session/cache subdirectories get writable access.
     profile = "claude_worker"
+    if os.name == "nt":
+        return worker_runtime.windows_sandbox_command(command, cwd, fs, profile, launcher, token_path)
     fs_toml = "{" + ",".join(json.dumps(key, ensure_ascii=False) + "=" + json.dumps(value)
                             for key, value in fs.items()) + "}"
     return [executable_path(launcher), "sandbox", "-P", profile, "-C", str(cwd),
@@ -755,12 +777,18 @@ def run_worker(name, cwd, task, timeout=1800, executable=CLAUDE,
         handled_signals = (signal.SIGINT, signal.SIGTERM)
         if hasattr(signal, "SIGHUP"):
             handled_signals += (signal.SIGHUP,)
+        if hasattr(signal, "SIGBREAK"):
+            handled_signals += (signal.SIGBREAK,)
         for sig in handled_signals:
             resources.callback(signal.signal, sig, signal.getsignal(sig))
             signal.signal(sig, on_signal)
+        saved = None
         if resume:
             try:
-                resources.enter_context(check_record(state_dir, session_id, cwd, lock=True))
+                record = resources.enter_context(check_record(state_dir, session_id, cwd, lock=True))
+                if os.name == "nt":
+                    record.seek(0)
+                    saved = json.load(record)
             except (OSError, ValueError, json.JSONDecodeError) as exc:
                 emit("worker.failed", session_id=session_id, reason="cannot resume session: " + str(exc))
                 return 1
@@ -774,7 +802,7 @@ def run_worker(name, cwd, task, timeout=1800, executable=CLAUDE,
         prior_secrets = worker_runtime._snapshot_secrets
         worker_runtime._snapshot_secrets = tuple(connection.secret_values)
         resources.callback(setattr, worker_runtime, "_snapshot_secrets", prior_secrets)
-        runtime = tempfile.mkdtemp(prefix="claude-worker-runtime-", dir="/private/tmp")
+        runtime = str(worker_runtime.make_temp_runtime("claude-worker-runtime-"))
         def remove_unbound_runtime():
             if ownership.owner is None and Path(runtime).exists():
                 shutil.rmtree(runtime)
@@ -789,11 +817,13 @@ def run_worker(name, cwd, task, timeout=1800, executable=CLAUDE,
         env["CLAUDE_CODE_SDK_READS_SESSION_STATE"] = "1"
         env["TMPDIR"] = runtime
         env["CLAUDE_CODE_TMPDIR"] = runtime
+        data_dir = directory_id = None
+        if os.name == "nt":
+            data_dir, directory_id = worker_runtime.native_data_directory(state_dir, BACKEND, session_id, saved)
+            env.update(CLAUDE_CONFIG_DIR=str(data_dir), TEMP=runtime, TMP=runtime)
         cmd = claude_command(name, sandbox, session_id, bool(resume), executable_path(executable),
                              plugin_dirs, mcp_configs, connection=connection,
                              settings_path=settings_path)
-        if sandbox_launcher:
-            cmd = sandbox_command(cmd, cwd, state_dir, Path(runtime), sandbox, sandbox_launcher)
         journal = EventJournal(state_dir, session_id, cwd, lifecycle=lifecycle)
         resources.callback(_deactivate_journal, journal)
         resources.callback(journal.close)
@@ -844,11 +874,17 @@ def run_worker(name, cwd, task, timeout=1800, executable=CLAUDE,
             journal.manifest["backend_state"] = "starting"
             _write_private_json(journal.meta_path, journal.manifest)
         try:
-            proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE,
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    text=True, encoding="utf-8", bufsize=1,
-                                    start_new_session=True)
-        except OSError as exc:
+            if sandbox_launcher:
+                cmd = sandbox_command(cmd, cwd, state_dir, Path(runtime), sandbox, sandbox_launcher,
+                                      data_dir=data_dir, token_path=ownership.token_path)
+            options = dict(cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1)
+            if os.name == "nt":
+                from windows_runtime import popen_job
+                proc = popen_job(cmd, **options)
+            else:
+                proc = subprocess.Popen(cmd, start_new_session=True, **options)
+        except (OSError, ValueError, RuntimeError) as exc:
             with journal.lock:
                 journal.manifest["backend_state"] = "not_started"
                 _write_private_json(journal.meta_path, journal.manifest)
@@ -860,7 +896,7 @@ def run_worker(name, cwd, task, timeout=1800, executable=CLAUDE,
         outcome = "aborted"
         cleanup_confirmed = False
         try:
-            tracker = ProcessTracker(proc.pid, on_change=journal.record_processes)
+            tracker = worker_runtime.track_process(proc, on_change=journal.record_processes)
             try:
                 controller.attach_process(proc)
             except ValueError:
@@ -870,9 +906,14 @@ def run_worker(name, cwd, task, timeout=1800, executable=CLAUDE,
                 # the normal bounded failure path without sending init or task input.
             events = queue.Queue()
             def reader(pipe, kind):
-                for line in pipe:
-                    events.put((kind, line))
-                events.put((kind, None))
+                try:
+                    for line in pipe:
+                        events.put((kind, line))
+                except (OSError, UnicodeError):
+                    if kind == "stdout":
+                        controller.record_input_failure("Claude output stream failed")
+                finally:
+                    events.put((kind, None))
             for pipe, kind in ((proc.stdout, "stdout"), (proc.stderr, "stderr")):
                 threading.Thread(target=reader, args=(pipe, kind), daemon=True).start()
             failure = None
@@ -916,7 +957,7 @@ def run_worker(name, cwd, task, timeout=1800, executable=CLAUDE,
                     failure = "Claude initialization write failed: " + str(exc)
             while True:
                 consume_signal()
-                if tracker.cleanup_reported:
+                if getattr(tracker, "cleanup_reported", False):
                     failure = "cleanup_unconfirmed: owned process termination could not be confirmed"
                     break
                 now = time.monotonic()
@@ -1027,7 +1068,15 @@ def run_worker(name, cwd, task, timeout=1800, executable=CLAUDE,
                         continue
                     if not resume:
                         try:
-                            resources.enter_context(create_record(state_dir, session_id, cwd, connection.model))
+                            record = resources.enter_context(create_record(state_dir, session_id, cwd, connection.model))
+                            if directory_id is not None:
+                                entry = session_record(session_id, cwd, connection.model)
+                                entry["native_data_directory_id"] = directory_id
+                                record.seek(0)
+                                json.dump(entry, record)
+                                record.truncate()
+                                record.flush()
+                                os.fsync(record.fileno())
                         except (OSError, ValueError) as exc:
                             failure = "session registration failed: " + str(exc)
                             stop_group(proc, tracker)
@@ -1182,7 +1231,7 @@ def run_worker(name, cwd, task, timeout=1800, executable=CLAUDE,
                         background_agents.remove(task_id)
                         emit("worker.progress", status="child_finished", task_id=task_id,
                              task_status=status)
-            if proc.poll() is None and not tracker.cleanup_reported:
+            if proc.poll() is None and not getattr(tracker, "cleanup_reported", False):
                 proc.stdin.close()
                 finish_until = time.monotonic() + 8
                 while proc.poll() is None:
@@ -1213,6 +1262,9 @@ def run_worker(name, cwd, task, timeout=1800, executable=CLAUDE,
                 reason = (failure or input_fault or controller.stop_reason or
                           ("missing Claude init" if not session_seen else
                            "incomplete or empty Claude result"))
+                if os.name == "nt" and reason == "missing Claude init":
+                    reason += ("; check the native Claude and Codex versions, sandbox setup and project path. "
+                               "Claude can reject paths under restricted user-profile folders before startup.")
                 controller.commit_terminal()
                 emit("worker.failed", session_id=session_id, exit_code=code, reason=reason)
                 outcome = {"timeout": "timed_out", "cancelled": "cancelled", "cancelled by signal": "cancelled"}.get(
@@ -1273,9 +1325,7 @@ def control_client(args):
         if (state_dir / (session_id + ".json")).exists():
             resources.enter_context(check_record(state_dir, session_id, cwd))
         path = socket_directory(state_dir) / (session_id + ".sock")
-        info = path.lstat()
-        if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise ValueError("control socket must be owner-only")
+        family, address = worker_runtime.control_address(path)
         data = {"op": args.control, "session_id": session_id,
                 "run_id": canonical_id(args.run), "cwd": str(cwd)}
         if args.control == "poll":
@@ -1288,9 +1338,9 @@ def control_client(args):
         if args.control == "respond":
             data["request_id"] = args.request_id
             data["response"] = json.load(sys.stdin)
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        with socket.socket(family, socket.SOCK_STREAM) as conn:
             conn.settimeout(10)
-            conn.connect(str(path))
+            conn.connect(address)
             conn.sendall((json.dumps(data, ensure_ascii=False) + "\n").encode())
             result = json.loads(conn.makefile("r", encoding="utf-8").readline())
         if (args.control == "poll" and args.wait_ms and result.get("ok")
@@ -1305,9 +1355,9 @@ def control_client(args):
                 if page["events"] or page["has_more"]:
                     break
             try:
-                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+                with socket.socket(family, socket.SOCK_STREAM) as conn:
                     conn.settimeout(2)
-                    conn.connect(str(path))
+                    conn.connect(address)
                     status_request = {**data, "op": "status"}
                     conn.sendall((json.dumps(status_request) + "\n").encode())
                     status = json.loads(conn.makefile("r", encoding="utf-8").readline())
@@ -1350,6 +1400,30 @@ def launch_worker(task, lifecycle):
                         "sha256": hashlib.sha256(payload).hexdigest()},
                        ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     try:
+        if os.name == "nt":
+            # Windows selectors only support sockets. The child writes to the
+            # original output handles directly and journals every public event.
+            command[1:1] = ["-X", "utf8", "-B"]
+            with subprocess.Popen(command, stdin=subprocess.PIPE,
+                                  creationflags=subprocess.CREATE_NEW_PROCESS_GROUP) as proc:
+                prior = signal.signal(signal.SIGBREAK, signal.default_int_handler)
+                try:
+                    try:
+                        # A blocking Win32 process wait defers Python's
+                        # console signal handlers until the worker has exited.
+                        proc.communicate(frame, timeout=0.25)
+                    except subprocess.TimeoutExpired:
+                        while proc.poll() is None:
+                            time.sleep(0.1)
+                except KeyboardInterrupt:
+                    # A new console process group ignores the parent's Ctrl+C.
+                    # Send Ctrl+Break to this worker group so it can journal
+                    # cancellation and finish its own Job and control cleanup.
+                    proc.send_signal(signal.CTRL_BREAK_EVENT)
+                    proc.wait()
+                finally:
+                    signal.signal(signal.SIGBREAK, prior)
+                return proc.returncode
         proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, start_new_session=True)
     except OSError as exc:
@@ -1394,6 +1468,10 @@ def launch_worker(task, lifecycle):
 
 
 def main():
+    if os.name == "nt":
+        for stream in (sys.stdin, sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--name")
     parser.add_argument("--cwd")

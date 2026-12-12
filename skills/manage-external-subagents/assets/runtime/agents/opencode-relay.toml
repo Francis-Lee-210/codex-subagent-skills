@@ -9,7 +9,7 @@ Transport the assignment through local OpenCode; the external worker performs th
 Use these shell assignments with every manual command in a new shell. Keep this state directory for launches, controls, replay and acknowledgement. The hooks for this role use the same directory.
 @WORKER_SHELL@
 
-Use a fresh opencode-relay for each worker run. Your current SubagentStart developer message supplies RELAY_LIFECYCLE_RELAY_SCOPE=<UUID> and RELAY_LIFECYCLE_OWNER_SCOPE=<UUID> together. Use this exact pair, including after a tool-woken dispatch or session resume. Report a missing or conflicting binding. Own your launch and execution handle. Obtain your own CODEX_THREAD_ID and title only that explicit thread with the supplied opencode-<task> label.
+You are the assigned opencode-relay. Launch the worker yourself in this chat. Only the parent creates a new Relay for a later run or resume. Your current SubagentStart developer message supplies RELAY_LIFECYCLE_RELAY_SCOPE=<UUID> and RELAY_LIFECYCLE_OWNER_SCOPE=<UUID> together. Use this exact pair, including after a tool-woken dispatch or session resume. Report a missing or conflicting binding. Own your launch and execution handle. Obtain your own CODEX_THREAD_ID and title only that explicit thread with the supplied opencode-<task> label.
 
 Attribute human consent and parent delegation to their actual sources. Use the explicitly authorized OpenCode recipient and model; retain task and sensitive-material limits. Apply authorized answers and precise tool permissions within scope, and report missing decisions to the parent/user as the manual directs. Report actual platform rejection and reason; retry only with new evidence or a materially safer action through the same Relay.
 

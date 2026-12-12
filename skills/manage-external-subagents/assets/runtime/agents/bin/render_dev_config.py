@@ -20,13 +20,9 @@ def render_configuration(root, target, state, *, roles=None, environ=None, inher
     """Bind templates to an installation without writing or loading user configuration."""
     environment = os.environ if environ is None else environ
     windows = sys.platform == "win32"
-    if windows and roles is not None and roles & {"claude-relay", "agy-relay"}:
-        raise ValueError("Claude Code and AGY Relay rendering requires macOS")
     rendered = {}
     for source in sorted((root / "agents").glob("*.toml")):
         if roles is not None and source.stem not in roles:
-            continue
-        if windows and source.stem in ("claude-relay", "agy-relay"):
             continue
         template = source.read_text(encoding="utf-8")
         if inherit_model:
@@ -52,7 +48,7 @@ def render_configuration(root, target, state, *, roles=None, environ=None, inher
                 if selection not in ("0", "1"):
                     raise ValueError("OpenCode free-only setting must be 0 or 1")
                 exports["EXTERNAL_SUBAGENT_OPENCODE_REQUIRE_FREE"] = selection
-            if windows and cli == "opencode":
+            if windows:
                 selection = environment.get("EXTERNAL_SUBAGENT_WINDOWS_SANDBOX", "host")
                 if selection not in ("host", "elevated"):
                     raise ValueError("Windows Relay sandbox selection must be host or elevated")
@@ -84,11 +80,10 @@ def render_configuration(root, target, state, *, roles=None, environ=None, inher
     else:
         command = shlex.join([sys.executable, "-B", script, "--hook", "--state-dir", str(state)])
     hooks = json.loads((root / "config/hooks.json").read_text(encoding="utf-8"))
-    hook_roles = {"opencode-relay"} if windows and roles is None else roles
     for entries in hooks["hooks"].values():
         for entry in entries:
-            if hook_roles is not None and "matcher" in entry:
-                entry["matcher"] = "^(" + "|".join(sorted(hook_roles)) + ")$"
+            if roles is not None and "matcher" in entry:
+                entry["matcher"] = "^(" + "|".join(sorted(roles)) + ")$"
             for hook in entry["hooks"]:
                 if hook.get("type") == "command":
                     hook["command"] = hook["command"].replace("@LIFECYCLE_COMMAND@", command)
