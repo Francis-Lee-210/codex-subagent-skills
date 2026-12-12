@@ -10,7 +10,6 @@ import secrets
 import shutil
 import signal
 import socket
-import stat
 import sys
 import threading
 import time
@@ -33,33 +32,17 @@ def sandbox_command(command, cwd, state_dir, runtime_dir, data_dir, mode, launch
     fs = {":root": "read", str(runtime_dir): "write", str(data_dir): "write",
           str(state_dir / "control_tokens"): "deny", str(state_dir / "events"): "deny",
           str(state_dir / "codex-lifecycle"): "deny"}
-    if os.name == "nt":
-        # The native Windows backend maps explicit project paths into its
-        # filesystem policy. A readable root alone need not grant directory traversal.
-        fs.setdefault(str(cwd), "read")
     if mode == "workspace-write":
         fs[str(cwd)] = "write"
         for name in (".git", ".codex", ".agents", ".opencode"):
             fs[str(cwd / name)] = "read"
+    if os.name == "nt":
+        return runtime.windows_sandbox_command(command, cwd, fs, "opencode_worker", launcher, token_path,
+                                               local_binding=True)
     values = "{" + ",".join(json.dumps(k, ensure_ascii=False) + "=" + json.dumps(v) for k, v in fs.items()) + "}"
     args = [executable_path(launcher), "sandbox", "-P", "opencode_worker", "-C", str(cwd),
             "-c", "permissions.opencode_worker.filesystem=" + values,
             "-c", "permissions.opencode_worker.network.enabled=true"]
-    if os.name == "nt":
-        if Path(args[0]).suffix.lower() != ".exe":
-            raise ValueError("Select a native codex.exe using EXTERNAL_SUBAGENT_CODEX_BIN")
-        if token_path is None or not token_path.is_file():
-            raise ValueError("A live private control token is required for the Windows sandbox check")
-        sandbox_backend = os.environ.get("EXTERNAL_SUBAGENT_WINDOWS_SANDBOX", "host")
-        if sandbox_backend not in ("host", "elevated"):
-            raise ValueError("EXTERNAL_SUBAGENT_WINDOWS_SANDBOX must be host or elevated")
-        if sandbox_backend == "elevated":
-            args += ["-c", 'windows.sandbox="elevated"']
-        # The elevated sandbox cannot read scripts in the user's Codex home.
-        # Pass only this installed, credential-free launcher source to Python.
-        entry = Path(__file__).with_name("windows_opencode_entry.py").read_text(encoding="utf-8")
-        args += ["--include-managed-config", "-c", "permissions.opencode_worker.network.allow_local_binding=true",
-                 "--", sys.executable, "-I", "-B", "-c", entry, str(token_path)]
     return [*args, *command]
 
 
@@ -85,18 +68,8 @@ class Controller:
         with os.fdopen(fd, "w") as handle:
             handle.write(self.token)
         ownership.record_handle("token", ownership.token_path)
-        self.sock = socket.socket(socket.AF_INET if os.name == "nt" else socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock = runtime.bind_control_socket(ownership)
         try:
-            if os.name == "nt":
-                self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-                self.sock.bind(("127.0.0.1", 0))
-                endpoint = runtime.open_private_fd(ownership.socket_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                with os.fdopen(endpoint, "w", encoding="utf-8") as handle:
-                    json.dump(self.sock.getsockname()[1], handle)
-            else:
-                self.sock.bind(str(ownership.socket_path))
-                ownership.socket_path.chmod(0o600)
-            ownership.record_handle("socket", ownership.socket_path, "socket")
             self.sock.listen(8)
             self.sock.settimeout(0.25)
         except BaseException:
@@ -290,34 +263,7 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
         else:
             saved = None
             record = runtime.create_record(state_dir, session_id, cwd, "pending", backend=BACKEND)
-        if os.name == "nt":
-            # Codex protects its own home even from explicit writable-root
-            # requests. Keep native session data under the current Windows
-            # account, separated by Relay installation and session.
-            import windows_runtime
-            user_data = os.environ.get("LOCALAPPDATA")
-            if not user_data or not Path(user_data).is_absolute():
-                raise ValueError("A native Windows LOCALAPPDATA directory is required for OpenCode sessions")
-            base = Path(user_data) / "CodexExternalSubagent"
-            runtime.ensure_private_directory(base)
-            persistent = base / "opencode"
-            runtime.ensure_private_directory(persistent)
-            persistent /= runtime.digest(os.path.normcase(str(state_dir)))[:32]
-        else:
-            persistent = state_dir / "opencode"
-        runtime.ensure_private_directory(persistent)
-        data_dir = persistent / session_id
-        if os.name == "nt" and resume:
-            data_info = windows_runtime.owned_path(data_dir, after_sandbox=True)
-            if (not stat.S_ISDIR(data_info.st_mode)
-                    or saved.get("native_data_directory_id") != [data_info.st_dev, data_info.st_ino]):
-                raise ValueError("Windows OpenCode session data does not match its saved directory")
-        elif resume:
-            runtime._existing_private_directory(data_dir)
-        else:
-            runtime.ensure_private_directory(data_dir)
-            if os.name == "nt":
-                data_info = windows_runtime.owned_path(data_dir)
+        data_dir, directory_id = runtime.native_data_directory(state_dir, BACKEND, session_id, saved)
         runtime_dir = runtime.make_temp_runtime("opencode-worker-runtime-")
         marker = runtime_dir / "owner.json"
         runtime._write_private_json(marker, {"session_id": session_id, "backend": BACKEND})
@@ -368,7 +314,7 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
         value = saved or runtime.session_record(session_id, cwd, client.model, backend=BACKEND)
         value.update(model=client.model, native_session_id=session["id"])
         if os.name == "nt":
-            value["native_data_directory_id"] = [data_info.st_dev, data_info.st_ino]
+            value["native_data_directory_id"] = directory_id
         # check_record intentionally returns a read-only locked handle. Keep that
         # lock while updating the same private record through a writable handle.
         with runtime._open_private(state_dir / (session_id + ".json"), "r+") as writable:
@@ -493,17 +439,7 @@ def run_worker(name, cwd, task, *, state_dir, lifecycle, timeout=1800, sandbox="
 
 def control_client(args):
     path = runtime.socket_directory(args.state_dir) / (args.session + ".sock")
-    if os.name == "nt":
-        with runtime._open_private(path) as handle:
-            port = json.load(handle)
-        if type(port) is not int or not 0 < port <= 65535:
-            raise ValueError("Invalid OpenCode control port")
-        family, address = socket.AF_INET, ("127.0.0.1", port)
-    else:
-        info = path.lstat()
-        if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise ValueError("control socket must be owner-only")
-        family, address = socket.AF_UNIX, str(path)
+    family, address = runtime.control_address(path)
     with runtime._open_private(args.state_dir / "control_tokens" / (args.session + ".token")) as handle:
         token = handle.read()
     data = {"op": args.control, "session_id": args.session, "run_id": args.run,

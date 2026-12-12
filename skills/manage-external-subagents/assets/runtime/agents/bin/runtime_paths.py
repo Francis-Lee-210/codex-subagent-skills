@@ -12,6 +12,15 @@ def state_directory(override=None):
     return Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")).expanduser() / "external-subagent-state"
 
 
+def absolute_search_directories(search_path):
+    """Ignore task-relative PATH entries and accept quoted Windows directories."""
+    for entry in search_path.split(os.pathsep):
+        if sys.platform == "win32" and entry.startswith('"') and entry.endswith('"'):
+            entry = entry[1:-1]
+        if os.path.isabs(entry):
+            yield entry
+
+
 def executable_path(command, environ=None):
     """Resolve before entering the CLI's sandbox or replacing its environment."""
     command = os.fspath(command)
@@ -27,14 +36,13 @@ def executable_path(command, environ=None):
             suffix = " (.exe on Windows)" if windows else ""
             raise ValueError(f"{key} must point to an absolute executable file{suffix}")
         return str(target)
-    # A hook can be invoked from any task directory. Ignore cwd-relative PATH entries.
-    entries = [Path(item) for item in env.get("PATH", os.defpath).split(os.pathsep) if os.path.isabs(item)]
+    entries = absolute_search_directories(env.get("PATH", os.defpath))
     if windows:
         machine = platform.machine().lower()
         # The npm Codex shim delegates to this native platform package. The native
         # executable is also required for launching the Codex Windows sandbox.
         npm_arch, target = ("arm64", "aarch64") if machine in ("arm64", "aarch64") else ("x64", "x86_64")
-        for entry in entries:
+        for entry in map(Path, entries):
             executable = entry / (command + ".exe")
             if executable.is_file():
                 return str(executable)
@@ -47,7 +55,7 @@ def executable_path(command, environ=None):
                         if executable.is_file():
                             return str(executable)
         raise ValueError(f"cannot find native {command}.exe on PATH; set {key} to its absolute path")
-    search = os.pathsep.join(os.fspath(entry) for entry in entries)
+    search = os.pathsep.join(entries)
     found = shutil.which(command, path=search) if search else None
     if found is None:
         raise ValueError(f"cannot find {command} on PATH; set {key} to its absolute path")

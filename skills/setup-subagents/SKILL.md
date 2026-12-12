@@ -10,11 +10,11 @@ description: >-
 
 按用户选定的范围完成首次配置。已点名的 CLI、模型、作用范围和套餐偏好直接沿用。已有部分配置时，查看生效的角色和连接，仅补齐用户需要的部分。
 
-开始前识别 Codex 当前运行在 macOS、Windows 原生模式还是 WSL。macOS 可接入 Claude Code、OpenCode 或 AGY。原生 Windows 可配置内部角色并接入 OpenCode V2，默认沿用用户已配置的 API；按外部接入指南检查原生 CLI、沙箱与 hooks。Windows 配置建议应说明已验证的 elevated 路线；若宿主使用 MXC，可让用户选择仅为 OpenCode 使用 elevated。WSL 的外部 Relay 尚待适配。
+开始前识别 Codex 当前运行在 macOS、原生 Windows 还是 WSL。macOS 和原生 Windows 都可接入 OpenCode V2、Claude Code 和 Antigravity CLI（AGY）。WSL 的外部 Relay 尚待适配。只配置内部角色时可跳过外部 CLI 检查。
 
 ## 1. 简短介绍与选择
 
-用两三句话介绍：Codex 可以用不同的内部模型处理简单任务、工程开发、界面操作和难题。也可以把任务交给本机的外部 CLI，在 Codex 里跟进和接收结果。用户可以选择整套推荐、仅内部分工、仅外部接入，或先了解建议。先回应已经表达的选择，避免让用户重复回答。
+用两三句话介绍 Codex 如何用不同的内部模型处理简单任务、工程开发、界面操作和难题，以及如何把任务交给本机的外部 CLI，在 Codex 里跟进和接收结果。用户可以选择整套推荐、仅内部分工、仅外部接入，或先了解建议。先回应已经表达的选择，避免让用户重复回答。
 
 需要展示效果时，用用户熟悉的任务举例，说明主 Codex 如何分配可独立并行的工作、让合适的角色执行并汇总验证。说明节省推理用量或时间取决于任务，委派本身也消耗上下文和时间。
 
@@ -26,7 +26,7 @@ description: >-
 
 使用当前主 Skill 自带的 `assets/companions.zip`。全新安装默认使用主 Skill 所在的个人或项目 Skill 目录，修复则使用现有配套 Skill 的父目录。如果主 Skill 来自只读插件或临时位置，与用户确定目标作用域。在主 Skill 目录运行 `python3 scripts/install_companions.py --dest "<目标 Skill 目录>" configure-subagents` 预览。Windows 可用 `py -3`。得到许可后，只对获准的名称追加 `--apply`，可一次传入两个名称。脚本只补缺少的文件，遇到符号链接或文件类型冲突会给出路径。如果没有 Python，可以在临时目录解压内附 ZIP，再将获准且目标尚不存在的文件复制到对应路径。[安装脚本](scripts/install_companions.py)
 
-安装后回读目标的 `SKILL.md`，按实际路径继续本次配置。若菜单尚未发现新入口，提醒用户刷新或新开聊天。若拿到的主 Skill 缺少内附 ZIP，从本项目正式分发包取用对应的完整文件夹；来源未知时请用户提供原包。
+安装后回读目标的 `SKILL.md`，按实际路径继续本次配置。若菜单尚未发现新入口，提醒用户刷新或新开聊天。若拿到的主 Skill 缺少内附 ZIP，从本项目正式分发包取用对应的完整文件夹。来源未知时请用户提供原包。
 
 ## 2. 推荐任务分级并应用用户的选择
 
@@ -40,14 +40,16 @@ description: >-
 
 ## 3. 准备外部 CLI 并选择路线
 
-先说明外部助手需要一个本机可用的 CLI，以及它能使用的模型连接。自带 API 的用户在 CLI 的本机凭据设置中输入 Key，已有可用连接则沿用。外部请求按所选供应商或内置入口计费。给出三个选择：
+先说明外部助手需要一个本机可用的 CLI，以及它能使用的模型连接。自带 API 的用户在本机设置中输入 Key，已有可用连接则沿用。外部请求按所选供应商或内置入口计费。根据用户情况介绍以下选择。
 
 - **Claude Code + 自己的 DeepSeek API**，适合已有 DeepSeek Key 或习惯 Claude Code 的用户。[DeepSeek 接入说明](https://api-docs.deepseek.com/guides/anthropic_api/)
 - **OpenCode + 内置免费 DeepSeek**，适合先体验委派的用户，省去准备个人 DeepSeek Key 的步骤。免费模型和价格在配置时核实。用户明确让 agent 选择默认路线时，可以推荐此项。[OpenCode 免费模型](https://opencode.ai/docs/console/models/#free-models)
-- **已有或自选的 CLI/API**，先识别用户选定的工具、有效模型和支持的能力；包括已适配的 Antigravity CLI（AGY）搭配 Google Gemini API，当前模型 ID 为 `gemini-4-hydrogen`。
+- **已有或自选的 CLI/API**，先识别用户选定的工具、有效模型和支持的能力。AGY 通过 Google Gemini API 使用 `gemini-4-hydrogen`。
+
+在原生 Windows 上，检查 Windows Python 3.11+、`codex.exe` 和用户选定的 `opencode.exe`、`claude.exe` 或 `agy.exe`。新 Relay 默认沿用宿主沙箱，用户可为单个 Relay 选择已验证的 `--windows-sandbox elevated`。说明首次设置可能需要管理员批准。Claude 项目建议放在 `C:\work\project` 等普通开发目录，避开 `%LOCALAPPDATA%\Temp`。AGY 需要启动 Relay 的进程继承 `GEMINI_API_KEY`，钥匙串选项仅适用于 macOS。
 
 在当前聊天中读取已找到的 `manage-external-subagents/SKILL.md`，仅应用选定的连接和对应的 Relay 字段。若用户只要求外部接入，直接完成这一段。保持角色、hooks 和私有状态使用同一安装。用户能从预览中看到会修改的文件和使用的外部接收方。
 
 ## 验收与交付
 
-区分“已写配置”“Codex 已加载”“已实际委派”。新角色与 hooks 加载后，在用户授权的接收方和费用范围内，从新的 Codex 聊天派发一条无敏感内容的合成任务；已有授权足够时直接使用，缺少决定时说明请求内容及接收方。对照 worker 记录和聊天中的结果。停止、恢复或权限交互按各自实际观察到的结果报告。交付所选分工、外部连接和一句下次可以直接使用的委派示例。
+区分“已写配置”“Codex 已加载”“已实际委派”。新角色与 hooks 加载后，在用户授权的接收方和费用范围内，从新的 Codex 聊天派发一条无敏感内容的合成任务。已有授权足够时直接使用，缺少决定时说明请求内容及接收方。对照 worker 记录和聊天中的结果。停止、恢复或权限交互按各自实际观察到的结果报告。Windows 桌面 Stop 的手动验收步骤见配套 Skill `manage-external-subagents` 的 `references/desktop-stop.zh-CN.md`。交付所选分工、外部连接和一句下次可以直接使用的委派示例。

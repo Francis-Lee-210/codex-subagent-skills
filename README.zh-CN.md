@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-日常检查和浏览器操作先交给 Luna Max，常规工程用 Sol，碰到难题再请专家。Codex 可以带着已经收集的证据交接剩余工作，避免从头来过。在原生 Windows 或 macOS 上，还可以把任务交给 OpenCode，在 Codex 里看进度和结果。macOS 也支持 Claude Code 和 Antigravity。
+日常检查和浏览器操作先交给 Luna Max，常规工程用 Sol，碰到难题再请专家。Codex 可以带着已经收集的证据交接剩余工作，避免从头来过。原生 Windows 和 macOS 都能把任务交给 OpenCode、Claude Code 或 Antigravity，在 Codex 里看进度和结果。
 
 ## 实际怎么协作
 
@@ -25,7 +25,9 @@ flowchart TD
 
 派发时遵循用户明确指定的模型或角色，并核对工具权限。外部 CLI 已完成配置且获授权时，可通过 Relay 承担能单独验收的任务。如果外部执行失败，主聊天先核对已完成的步骤，再在现有权限内决定如何继续。
 
-日常检查使用轻量模型或较低的推理档，有机会节省 Codex 额度。比如 Luna 可以只回传失败的断言、文件名和行号，后续主聊天只需带上相关证据。能独立开展的检查可以并行，缩短等待时间。每次交接仍需要额外的上下文和协调工作，实际 token 用量、费用和耗时取决于如何分工。[Codex 子代理指南](https://developers.openai.com/codex/subagents)
+### 委派能省多少用量？
+
+这三道小任务直接做更快，也更省主模型 token。直接做通过 9/9，经 Luna 委派给免费 DeepSeek 通过 8/9。两组每次尝试的耗时中位数分别为 10.9 秒和 130.3 秒。没有取到实际套餐扣减数据。[查看 18 次实测、分模型计数和离线复算方法](docs/benchmark/README.zh-CN.md)
 
 ## 快速开始
 
@@ -61,15 +63,19 @@ $setup-subagents 给当前项目推荐均衡预设。Luna Max 有 Computer Use �
 | --- | --- |
 | [`$setup-subagents`](skills/setup-subagents/SKILL.md) | 根据任务、可用模型、工具权限和额度偏好推荐分工。可选择只配置当前项目，或写入个人配置。 |
 | [`$configure-subagents`](skills/configure-subagents/SKILL.md) | 调整角色、模型、推理强度和任务分派。可从省额度、均衡或能力优先预设起步，再单独调整某个角色。 |
-| [`$manage-external-subagents`](skills/manage-external-subagents/SKILL.md) | 在原生 Windows 或 macOS 上接入 OpenCode，管理其他受支持的 macOS CLI，诊断或更新本机 Relay。 |
+| [`$manage-external-subagents`](skills/manage-external-subagents/SKILL.md) | 在原生 Windows 或 macOS 上接入 OpenCode、Claude Code 或 Antigravity，诊断或更新本机 Relay。 |
 
 三套预设都默认配置 Luna、Sol 和专家三个角色。Luna Max 负责日常任务，在有 Computer Use 工具时也先做常规浏览器和桌面操作。经常需要精细视觉判断，可以按需加一个 Terra 角色。Plus 可以从均衡预设起步，额度紧时选省额度，Pro 可以选能力优先。选之前核对账号实际可用的模型和推理档。主模型由用户单独选择。对于有明确验收条件的长任务，客户端支持时可按需使用 Persistent。[角色预设](skills/configure-subagents/references/model-profiles.md)
 
-### 原生 Windows 接入 OpenCode
+### 原生 Windows 接入外部 CLI
 
-Windows Relay 已在 Windows 11 ARM64 和 Windows Server 2025 x64 上通过 Codex `elevated` 沙箱验收。Windows 11 可以让日常 Codex 任务继续使用 MXC，只为这个 Relay 选择 `elevated`。云测中的 OpenCode 2.4.2 在 MXC 下无法进入项目目录，Relay 会报告问题并清理进程。[Windows 与 macOS 验收记录](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48509626864)
+先准备 Python 3.11+、原生 Codex CLI 和选定的外部 CLI。使用原生 `.exe` 文件。[接入指南](skills/manage-external-subagents/references/supported-clis.md)列出三种连接及其凭据要求。密钥保留在本机。
 
-先安装 Windows 原生 Codex CLI、Python 3.11+ 和 OpenCode V2。在 OpenCode 里接好受支持的 API，或选择它当前提供的免费模型。然后让 Codex 检查程序和连接，并先展示 Relay 的变更预览：
+三种 CLI 均在 [Windows 11 ARM64 和 Windows Server 2025 x64](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48933750714) 的 `elevated` 沙箱通过验收，可为各 Relay 单独选择沙箱。Windows 11 云测中 OpenCode 2.4.2 在 MXC 下无法进入项目。Claude Code 建议使用可访问的普通开发目录，如 `C:\work\project`。Windows 上的 AGY 从启动进程继承 `GEMINI_API_KEY`。
+
+Claude Code 和 AGY 使用本机模拟接口。OpenCode 还完成了真实推理，并在脚本驱动的父回合中由本地 Qwen 生成 PowerShell 启动命令。[停止观察器](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48934450644)通过了程序中断测试。桌面按钮点击仍待验证。
+
+以 OpenCode V2 为例，你可以沿用受支持的 API，或选择当前可用的免费模型。让 Codex 检查程序和连接，先展示变更预览。
 
 ```text
 $setup-subagents 我在用原生 Windows。检查 Codex、Python 和 OpenCode 是否已安装，以及 OpenCode 能否使用我选的 API。缺少什么就引导我准备好。然后预览只给这个 OpenCode Relay 使用 elevated 沙箱的配置，先把变更展示给我，再应用。
@@ -90,9 +96,11 @@ $manage-external-subagents 接入我已经配置好的 OpenCode，用一个小�
 | --- | --- |
 | 配置 Codex 原生角色 | macOS 和 Windows 原生环境。 |
 | 运行 OpenCode Relay | 原生 Windows 或 macOS，需要本机 Codex CLI、Python 3.11+ 和 OpenCode V2。 |
-| 运行 Claude Code 或 Antigravity Relay | macOS，需要本机 Codex CLI、Python 3.11+ 和选定的 CLI。 |
+| 运行 Claude Code 或 Antigravity Relay | 原生 Windows 或 macOS，需要本机 Codex CLI、Python 3.11+ 和选定的 CLI。 |
 
 Relay 会调用你选定的外部 CLI 和供应商。可用方式包括 Claude Code 接 DeepSeek 等兼容 API、OpenCode 沿用受支持的 API 配置或选用当前可用的内置免费 DeepSeek 模型，以及 Antigravity 接 Gemini API。在本机配置凭据，外部 API 的用量按选定供应商的规则计算。[外部 CLI 接入指南](skills/manage-external-subagents/references/supported-clis.md)
+
+Windows 测试覆盖原生进程、恢复和取消清理。Claude Code 和 AGY 使用本机模拟接口，OpenCode 另通过了匿名推理验证。Codex 中断协议已经验收。[Windows 桌面 Stop 按钮](skills/manage-external-subagents/references/desktop-stop.zh-CN.md)和 macOS 上的 AGY 按钮尚待单独实测。
 
 ## 许可证
 

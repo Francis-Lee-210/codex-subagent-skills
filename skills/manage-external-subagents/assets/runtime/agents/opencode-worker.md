@@ -14,7 +14,7 @@ On native Windows, use the PowerShell assignments. The role binds to standalone 
 
 ## Start and isolate
 
-Use a fresh `opencode-relay` and the explicit owner-only `--state-dir`. Read both `RELAY_LIFECYCLE_RELAY_SCOPE` and `RELAY_LIFECYCLE_OWNER_SCOPE` from the same developer message supplied at your current SubagentStart. This pair covers ordinary input and tool-woken parents. `LifecycleBinding(..., backend="opencode")` checks the exact registered pair, native `CODEX_THREAD_ID` and role. A missing, ended or conflicting binding blocks launch.
+The parent creates one `opencode-relay` per run. The assigned Relay runs the worker directly using the explicit owner-only `--state-dir`. Read both `RELAY_LIFECYCLE_RELAY_SCOPE` and `RELAY_LIFECYCLE_OWNER_SCOPE` from the same developer message supplied at your current SubagentStart. This pair covers ordinary input and tool-woken parents. `LifecycleBinding(..., backend="opencode")` checks the exact registered pair, native `CODEX_THREAD_ID` and role. A missing, ended or conflicting binding blocks launch.
 
 The parent supplies the task, actual cwd, file ownership, writable scope, timeout and the user's authorization for the selected recipient. Keep authorization evidence in native context and send only the assigned task materials to OpenCode. Check the recipient selected in OpenCode against the user’s authorization. Use a synthetic task when verifying a new installation.
 

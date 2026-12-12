@@ -334,10 +334,10 @@ def hook_output(event, result):
     if "relay_scope" in result:
         context = ("RELAY_LIFECYCLE_RELAY_SCOPE=" + result["relay_scope"] +
                    "\nRELAY_LIFECYCLE_OWNER_SCOPE=" + result["owner_scope"] +
-                   "\nUse this native pair for this worker run.")
+                   "\nYou are the assigned Relay. Launch the worker yourself with this native pair.")
     elif event.get("hook_event_name") == "UserPromptSubmit" and "owner_scope" in result:
         context = ("RELAY_LIFECYCLE_OWNER_SCOPE=" + result["owner_scope"] +
-                   ". Spawn a fresh external Relay for each run, including session resume.")
+                   ". If you choose external execution, use a fresh Relay per worker run or resume.")
     else:
         return {}
     return {"hookSpecificOutput": {"hookEventName": event["hook_event_name"],

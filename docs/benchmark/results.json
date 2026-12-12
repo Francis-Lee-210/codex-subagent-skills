@@ -1,0 +1,545 @@
+{
+  "date": "2026-12-12",
+  "environment": {
+    "host": "macOS 15.7.5 arm64",
+    "codex": "0.177.1",
+    "main": "gpt-6.3-astra",
+    "effort": "ultra",
+    "tier": "priority",
+    "relay": "gpt-6-luna",
+    "relay_effort": "medium",
+    "opencode": "2.4.2",
+    "model": "opencode/deepseek-v4.1-flash-free",
+    "worker_timeout_seconds": 210,
+    "turn_timeout_seconds": 660,
+    "free_price_check": "required on each launch",
+    "thread_credits": null,
+    "relay_tier": null
+  },
+  "tasks": {
+    "repair": {
+      "prompt": "只改 queue_ops.py。让 unique_ready 按每个名称第一次就绪的顺序返回，不重复，忽略未就绪项。运行 python3 -B -m unittest -q test_queue_ops，通过后仅回复 OK。",
+      "prompt_sha256": "76ad56481fd32d3e1933c4220a863a75afb6cae6e299797682b99485d4005290",
+      "files_sha256": {
+        "queue_ops.py": "eb41ee8dc2ead8ac30034e41ba0f8a33f80ec6b44afde87ac41ff43dfa22a667",
+        "test_queue_ops.py": "021fc717d25067e7ff82abca74e1cfd4255da09c58a545e7b98cc30ed93caf30"
+      }
+    },
+    "inspect": {
+      "prompt": "读取 policy.json 和 jobs.csv。按 CSV 原顺序，列出地区等于策略地区、优先级大于等于策略阈值且 ready 为 yes 的 ID。仅返回 JSON 数组。不要修改文件。",
+      "prompt_sha256": "954997f8da03f43566500b8010b9b5e21ddfaa74159ca66d31d968df345330a4",
+      "files_sha256": {
+        "policy.json": "6acc9378065e1fafbedf7d4157ee78b051c8fee8a4152992cc1a2182a686d52e",
+        "jobs.csv": "c5a91c4d35d811a4210948a181c7255709ac6f9e5c8283730ab68f40a33c0d4a"
+      }
+    },
+    "batch": {
+      "prompt": "按文件名升序、文件内按原顺序读取 6 个 CSV。每个 ID 只保留最后一行，再筛选 ready 为 yes 的记录，按 region 合计 units。仅返回各地区到整数合计的 JSON 对象。不要修改文件。",
+      "prompt_sha256": "94cc864be69157cd3a57cbcd53b6088b5c71167790f8e8acb1bbf3162349e218",
+      "files_sha256": {
+        "jobs-5.csv": "2847aba7c1dbc9d26884755adeb26e02dcbf5fbebe19ae4ece827a677519c91e",
+        "jobs-4.csv": "e17e6307d28154ab01ab460ff213626fc5555d8457fe178fbcde1b535c4356c4",
+        "jobs-0.csv": "c3e3487f0b63077c7ccb06b5e3ec1530585c8cca4960dfe1cab44fea1a32698d",
+        "jobs-1.csv": "162d2891ec5801dd014e14dbb58aff8efe26031e13872db2eb1a736277ab56ae",
+        "jobs-3.csv": "9405a1a3cea4cc01cbdfdcccb5ed2c51cf48344dab4856a7212cdbee0d24c078",
+        "jobs-2.csv": "02bf67f635f1d5d0d93357b8bdcbb3e33d1822263cf46b356c4c080f4b90e304"
+      }
+    }
+  },
+  "attempts": [
+    {
+      "id": 1,
+      "round": 1,
+      "task": "repair",
+      "route": "A",
+      "passed": true,
+      "seconds": 10.778,
+      "main": {
+        "total": 52969,
+        "input": 52799,
+        "cached_input": 39296,
+        "cache_write_input": 0,
+        "output": 170,
+        "reasoning_output": 0
+      },
+      "main_steps": 4
+    },
+    {
+      "id": 2,
+      "round": 1,
+      "task": "repair",
+      "route": "B",
+      "passed": true,
+      "seconds": 130.311,
+      "main": {
+        "total": 129380,
+        "input": 128437,
+        "cached_input": 99840,
+        "cache_write_input": 0,
+        "output": 943,
+        "reasoning_output": 178
+      },
+      "relay": {
+        "total": 438413,
+        "input": 432631,
+        "cached_input": 358400,
+        "cache_write_input": 0,
+        "output": 5782,
+        "reasoning_output": 1113
+      },
+      "relay_added_note": false,
+      "external": {
+        "sessions": 1,
+        "uncached_input": 4331,
+        "cache_read": 22272,
+        "cache_write": 0,
+        "visible_output": 317,
+        "reasoning": 15,
+        "cli_cost_usd": 0.0,
+        "total": 26935
+      },
+      "main_steps": 9,
+      "relay_steps": 16,
+      "relay_commands": 13
+    },
+    {
+      "id": 3,
+      "round": 1,
+      "task": "inspect",
+      "route": "B",
+      "passed": false,
+      "seconds": 66.446,
+      "main": {
+        "total": 54721,
+        "input": 54001,
+        "cached_input": 40448,
+        "cache_write_input": 0,
+        "output": 720,
+        "reasoning_output": 163
+      },
+      "relay": {
+        "total": 248857,
+        "input": 246182,
+        "cached_input": 212736,
+        "cache_write_input": 0,
+        "output": 2675,
+        "reasoning_output": 880
+      },
+      "failure": "host_review_before_launch",
+      "external": null,
+      "main_steps": 4,
+      "relay_steps": 10,
+      "relay_commands": 6
+    },
+    {
+      "id": 4,
+      "round": 1,
+      "task": "inspect",
+      "route": "A",
+      "passed": true,
+      "seconds": 9.2,
+      "main": {
+        "total": 38798,
+        "input": 38625,
+        "cached_input": 25600,
+        "cache_write_input": 0,
+        "output": 173,
+        "reasoning_output": 0
+      },
+      "main_steps": 3
+    },
+    {
+      "id": 5,
+      "round": 1,
+      "task": "batch",
+      "route": "A",
+      "passed": true,
+      "seconds": 16.167,
+      "main": {
+        "total": 53606,
+        "input": 53125,
+        "cached_input": 39424,
+        "cache_write_input": 0,
+        "output": 481,
+        "reasoning_output": 0
+      },
+      "main_steps": 4
+    },
+    {
+      "id": 6,
+      "round": 1,
+      "task": "batch",
+      "route": "B",
+      "passed": true,
+      "seconds": 152.421,
+      "main": {
+        "total": 54710,
+        "input": 53967,
+        "cached_input": 52352,
+        "cache_write_input": 0,
+        "output": 743,
+        "reasoning_output": 114
+      },
+      "relay": {
+        "total": 517041,
+        "input": 512431,
+        "cached_input": 431744,
+        "cache_write_input": 0,
+        "output": 4610,
+        "reasoning_output": 559
+      },
+      "relay_added_note": false,
+      "external": {
+        "sessions": 1,
+        "uncached_input": 22142,
+        "cache_read": 39680,
+        "cache_write": 0,
+        "visible_output": 545,
+        "reasoning": 232,
+        "cli_cost_usd": 0.0,
+        "total": 62599
+      },
+      "main_steps": 4,
+      "relay_steps": 18,
+      "relay_commands": 11
+    },
+    {
+      "id": 7,
+      "round": 2,
+      "task": "batch",
+      "route": "B",
+      "passed": true,
+      "seconds": 178.536,
+      "main": {
+        "total": 96255,
+        "input": 95368,
+        "cached_input": 81664,
+        "cache_write_input": 0,
+        "output": 887,
+        "reasoning_output": 194
+      },
+      "relay": {
+        "total": 711433,
+        "input": 704971,
+        "cached_input": 652160,
+        "cache_write_input": 0,
+        "output": 6462,
+        "reasoning_output": 1031
+      },
+      "relay_added_note": false,
+      "external": {
+        "sessions": 1,
+        "uncached_input": 11068,
+        "cache_read": 53888,
+        "cache_write": 0,
+        "visible_output": 748,
+        "reasoning": 303,
+        "cli_cost_usd": 0.0,
+        "total": 66007
+      },
+      "main_steps": 7,
+      "relay_steps": 22,
+      "relay_commands": 15
+    },
+    {
+      "id": 8,
+      "round": 2,
+      "task": "batch",
+      "route": "A",
+      "passed": true,
+      "seconds": 14.295,
+      "main": {
+        "total": 53559,
+        "input": 53110,
+        "cached_input": 39424,
+        "cache_write_input": 0,
+        "output": 449,
+        "reasoning_output": 0
+      },
+      "main_steps": 4
+    },
+    {
+      "id": 9,
+      "round": 2,
+      "task": "repair",
+      "route": "B",
+      "passed": true,
+      "seconds": 115.444,
+      "main": {
+        "total": 114158,
+        "input": 113287,
+        "cached_input": 98560,
+        "cache_write_input": 0,
+        "output": 871,
+        "reasoning_output": 74
+      },
+      "relay": {
+        "total": 381994,
+        "input": 377653,
+        "cached_input": 326016,
+        "cache_write_input": 0,
+        "output": 4341,
+        "reasoning_output": 690
+      },
+      "relay_added_note": false,
+      "external": {
+        "sessions": 1,
+        "uncached_input": 4263,
+        "cache_read": 22144,
+        "cache_write": 0,
+        "visible_output": 229,
+        "reasoning": 7,
+        "cli_cost_usd": 0.0,
+        "total": 26643
+      },
+      "main_steps": 8,
+      "relay_steps": 16,
+      "relay_commands": 9
+    },
+    {
+      "id": 10,
+      "round": 2,
+      "task": "repair",
+      "route": "A",
+      "passed": true,
+      "seconds": 11.979,
+      "main": {
+        "total": 53299,
+        "input": 53120,
+        "cached_input": 39552,
+        "cache_write_input": 0,
+        "output": 179,
+        "reasoning_output": 0
+      },
+      "main_steps": 4
+    },
+    {
+      "id": 11,
+      "round": 2,
+      "task": "inspect",
+      "route": "A",
+      "passed": true,
+      "seconds": 10.934,
+      "main": {
+        "total": 38887,
+        "input": 38655,
+        "cached_input": 34432,
+        "cache_write_input": 0,
+        "output": 232,
+        "reasoning_output": 35
+      },
+      "main_steps": 3
+    },
+    {
+      "id": 12,
+      "round": 2,
+      "task": "inspect",
+      "route": "B",
+      "passed": true,
+      "seconds": 127.804,
+      "main": {
+        "total": 54342,
+        "input": 53716,
+        "cached_input": 40320,
+        "cache_write_input": 0,
+        "output": 626,
+        "reasoning_output": 89
+      },
+      "relay": {
+        "total": 342573,
+        "input": 338593,
+        "cached_input": 317184,
+        "cache_write_input": 0,
+        "output": 3980,
+        "reasoning_output": 324
+      },
+      "relay_added_note": false,
+      "external": {
+        "sessions": 1,
+        "uncached_input": 3868,
+        "cache_read": 8960,
+        "cache_write": 0,
+        "visible_output": 110,
+        "reasoning": 75,
+        "cli_cost_usd": 0.0,
+        "total": 13013
+      },
+      "main_steps": 4,
+      "relay_steps": 14,
+      "relay_commands": 12
+    },
+    {
+      "id": 13,
+      "round": 3,
+      "task": "inspect",
+      "route": "A",
+      "passed": true,
+      "seconds": 10.565,
+      "main": {
+        "total": 38993,
+        "input": 38781,
+        "cached_input": 25728,
+        "cache_write_input": 0,
+        "output": 212,
+        "reasoning_output": 0
+      },
+      "main_steps": 3
+    },
+    {
+      "id": 14,
+      "round": 3,
+      "task": "inspect",
+      "route": "B",
+      "passed": true,
+      "seconds": 122.955,
+      "main": {
+        "total": 40588,
+        "input": 40066,
+        "cached_input": 26752,
+        "cache_write_input": 0,
+        "output": 522,
+        "reasoning_output": 20
+      },
+      "relay": {
+        "total": 448844,
+        "input": 443658,
+        "cached_input": 371712,
+        "cache_write_input": 0,
+        "output": 5186,
+        "reasoning_output": 1113
+      },
+      "relay_added_note": true,
+      "external": {
+        "sessions": 1,
+        "uncached_input": 4006,
+        "cache_read": 15360,
+        "cache_write": 0,
+        "visible_output": 181,
+        "reasoning": 65,
+        "cli_cost_usd": 0.0,
+        "total": 19612
+      },
+      "main_steps": 3,
+      "relay_steps": 17,
+      "relay_commands": 13
+    },
+    {
+      "id": 15,
+      "round": 3,
+      "task": "batch",
+      "route": "A",
+      "passed": true,
+      "seconds": 15.631,
+      "main": {
+        "total": 67405,
+        "input": 66928,
+        "cached_input": 40448,
+        "cache_write_input": 0,
+        "output": 477,
+        "reasoning_output": 0
+      },
+      "main_steps": 5
+    },
+    {
+      "id": 16,
+      "round": 3,
+      "task": "batch",
+      "route": "B",
+      "passed": true,
+      "seconds": 206.0,
+      "main": {
+        "total": 110292,
+        "input": 109419,
+        "cached_input": 104448,
+        "cache_write_input": 0,
+        "output": 873,
+        "reasoning_output": 160
+      },
+      "relay": {
+        "total": 751319,
+        "input": 744156,
+        "cached_input": 681088,
+        "cache_write_input": 0,
+        "output": 7163,
+        "reasoning_output": 1733
+      },
+      "relay_added_note": false,
+      "external": {
+        "sessions": 1,
+        "uncached_input": 23114,
+        "cache_read": 89344,
+        "cache_write": 0,
+        "visible_output": 1033,
+        "reasoning": 323,
+        "cli_cost_usd": 0.0,
+        "total": 113814
+      },
+      "main_steps": 8,
+      "relay_steps": 23,
+      "relay_commands": 16
+    },
+    {
+      "id": 17,
+      "round": 3,
+      "task": "repair",
+      "route": "A",
+      "passed": true,
+      "seconds": 10.624,
+      "main": {
+        "total": 53472,
+        "input": 53291,
+        "cached_input": 51328,
+        "cache_write_input": 0,
+        "output": 181,
+        "reasoning_output": 0
+      },
+      "main_steps": 4
+    },
+    {
+      "id": 18,
+      "round": 3,
+      "task": "repair",
+      "route": "B",
+      "passed": true,
+      "seconds": 151.871,
+      "main": {
+        "total": 84462,
+        "input": 83635,
+        "cached_input": 69504,
+        "cache_write_input": 0,
+        "output": 827,
+        "reasoning_output": 191
+      },
+      "relay": {
+        "total": 522988,
+        "input": 517389,
+        "cached_input": 465024,
+        "cache_write_input": 0,
+        "output": 5599,
+        "reasoning_output": 970
+      },
+      "relay_added_note": false,
+      "external": {
+        "sessions": 1,
+        "uncached_input": 4643,
+        "cache_read": 29056,
+        "cache_write": 0,
+        "visible_output": 382,
+        "reasoning": 7,
+        "cli_cost_usd": 0.0,
+        "total": 34088
+      },
+      "main_steps": 6,
+      "relay_steps": 20,
+      "relay_commands": 13
+    }
+  ],
+  "source_sha256": {
+    "agents/bin/opencode_worker.py": "c15c2db2ef211947af48853e84a7959d0290ec6049387fbdde93526bb76c7c60",
+    "agents/bin/opencode_connection.py": "aaaf682db9d5d10e3569e0fc75458ed9cf46789390288f08af7b141723bfde9b",
+    "agents/bin/worker_runtime.py": "6e5b0baf22c96fe8d61b2226534988301a0daf98141c4bcea320a150b0dc1207",
+    "agents/bin/codex_lifecycle.py": "44d5cf23e00a7145e9f394c9d4e7a4e9a01184da292df6a0d4fb2ecc291aabb0",
+    "agents/bin/model_selection.py": "94e4d688ee6155caff972fbe9beb875bb94b7e78a6f384f9d5b5cab07596ab6b",
+    "agents/bin/runtime_paths.py": "ef07147029afe879aa04eb002669731e7506f7fab7eecc55e97f7dc39a60f0cb"
+  }
+}

@@ -86,7 +86,7 @@ def decode_windows_hook(source):
     return None
 
 
-def lifecycle_registered(groups, cli, expected_command, expected_python=None):
+def lifecycle_registered(groups, cli, expected_command):
     windows = sys.platform == "win32"
     for group in groups:
         if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
@@ -105,8 +105,9 @@ def lifecycle_registered(groups, cli, expected_command, expected_python=None):
             if not isinstance(source, str):
                 continue
             if windows:
-                match = WINDOWS_HOOK.fullmatch(decode_windows_hook(source) or "")
-                if match is None:
+                decoded = decode_windows_hook(source)
+                match = WINDOWS_HOOK.fullmatch(decoded or "")
+                if match is None or decoded != f"{hook.get('command')}\nexit $LASTEXITCODE":
                     continue
                 python, script, state = map(unescape_powershell, match.groups())
                 command = [python, "-B", script, "--hook", "--state-dir", state]
@@ -117,8 +118,9 @@ def lifecycle_registered(groups, cli, expected_command, expected_python=None):
                     continue
             if command[1:] == expected_command:
                 python = Path(command[0])
-                if (python.is_absolute() and python.is_file() and os.access(python, os.X_OK)
-                        and (expected_python is None or python == expected_python)):
+                # Hooks are shared by all roles. A later install can use a new
+                # Python while earlier workers still use their own interpreter.
+                if python.is_absolute() and python.is_file() and os.access(python, os.X_OK):
                     return True
     return False
 
@@ -126,7 +128,6 @@ def lifecycle_registered(groups, cli, expected_command, expected_python=None):
 def inspect_relay(cli, entry, role_path, target, state, hooks_path, hooks, hooks_issue):
     windows = sys.platform == "win32"
     issues = []
-    worker_python = None
     role_present = role_path.is_file()
     try:
         contents = read_file(role_path)
@@ -182,8 +183,6 @@ def inspect_relay(cli, entry, role_path, target, state, hooks_path, hooks, hooks
                             issues.append(f"Worker state binding does not match {state}: {role_path}")
                     elif not bound.is_file() or not os.access(bound, os.X_OK):
                         issues.append(f"{label} is missing or not executable: {bound}")
-                    elif windows and key == "worker_python":
-                        worker_python = bound
 
     required_files = [target / "agents" / f"{cli}-worker.md"]
     modules = [*SHARED_WORKER_MODULES, f"{cli}_worker", f"{cli}_connection"]
@@ -201,13 +200,13 @@ def inspect_relay(cli, entry, role_path, target, state, hooks_path, hooks, hooks
         command = ["-B", str(lifecycle), "--hook", "--state-dir", str(state)]
         for event in LIFECYCLE_EVENTS:
             role = cli if event in ("SubagentStart", "SubagentStop") else None
-            if not lifecycle_registered(hooks.get(event, []), role, command, worker_python):
+            if not lifecycle_registered(hooks.get(event, []), role, command):
                 issues.append(f"{event} lacks a matching executable lifecycle hook in {hooks_path}")
     result = {"connection": entry["connection"], "role_present": role_present,
               "healthy": not issues, "issues": issues}
     if "keychain_service" in entry:
         result["keychain_service"] = entry["keychain_service"]
-    if windows and cli == "opencode":
+    if windows:
         result["windows_sandbox"] = entry.get("windows_sandbox", "host")
     return result
 
@@ -231,10 +230,10 @@ def write_file(path, contents):
 def manage(args):
     windows = sys.platform == "win32"
     windows_sandbox = getattr(args, "windows_sandbox", None)
-    if windows_sandbox is not None and not (windows and args.action == "install" and args.cli == "opencode"):
-        raise ValueError("--windows-sandbox applies only to installing OpenCode Relay on native Windows")
-    if args.action == "install" and sys.platform != "darwin" and not (windows and args.cli == "opencode"):
-        raise ValueError("OpenCode Relay supports macOS and native Windows. Claude Code and AGY Relay require macOS.")
+    if windows_sandbox is not None and not (windows and args.action == "install"):
+        raise ValueError("--windows-sandbox applies only to installing a Relay on native Windows")
+    if args.action == "install" and sys.platform != "darwin" and not windows:
+        raise ValueError("Relay installation requires macOS or native Windows.")
     home = args.codex_home.expanduser().resolve()
     target = home / "external-subagent"
     state = target / "state"
@@ -322,6 +321,8 @@ def manage(args):
             raise ValueError(f"Connection mode for {cli} must be one of {', '.join(sorted(valid[cli]))}")
         keychain_service = None
         if connection == "keychain":
+            if windows:
+                raise ValueError("AGY Keychain mode requires macOS. Use configured on Windows.")
             keychain_service = args.agy_keychain_service or previous.get("keychain_service")
             if not keychain_service:
                 raise ValueError("AGY Keychain mode requires --agy-keychain-service")
@@ -331,9 +332,9 @@ def manage(args):
             environment["EXTERNAL_SUBAGENT_CLAUDE_CONNECTION"] = connection
         if cli == "opencode":
             environment["EXTERNAL_SUBAGENT_OPENCODE_REQUIRE_FREE"] = "1" if connection == "free" else "0"
-            if windows:
-                windows_sandbox = windows_sandbox or previous.get("windows_sandbox", "host")
-                environment["EXTERNAL_SUBAGENT_WINDOWS_SANDBOX"] = windows_sandbox
+        if windows:
+            windows_sandbox = windows_sandbox or previous.get("windows_sandbox", "host")
+            environment["EXTERNAL_SUBAGENT_WINDOWS_SANDBOX"] = windows_sandbox
         role_name = f"{cli}-relay"
         rendered = render_configuration(source, target, state, roles={role_name}, environ=environment)
         role = rendered[Path("agents") / path.name]
@@ -366,14 +367,9 @@ def manage(args):
             roles[cli]["keychain_service"] = keychain_service
         if windows:
             roles[cli]["windows_sandbox"] = windows_sandbox
-        if windows:
-            modules = ("render_dev_config", *SHARED_WORKER_MODULES, *WINDOWS_MODULES,
-                       "opencode_worker", "opencode_connection")
-            manuals = ("opencode",)
-        else:
-            modules, manuals = RUNTIME_MODULES, BACKENDS
+        modules = (*RUNTIME_MODULES, *WINDOWS_MODULES) if windows else RUNTIME_MODULES
         artifacts = [Path("agents/bin") / f"{module}.py" for module in modules]
-        artifacts += [Path("agents") / f"{backend}-worker.md" for backend in manuals]
+        artifacts += [Path("agents") / f"{backend}-worker.md" for backend in BACKENDS]
         changes.update({target / relative: (source / relative).read_bytes() for relative in artifacts})
         if read_file(models_path) is None:
             changes[models_path] = MODEL_DEFAULTS
@@ -448,7 +444,7 @@ def main():
     parser.add_argument("--connection", choices=("direct", "cc-switch", "configured", "free", "keychain"))
     parser.add_argument("--agy-keychain-service", help="Read AGY's API key from this macOS Keychain service at launch")
     parser.add_argument("--windows-sandbox", choices=WINDOWS_SANDBOX_MODES,
-                        help="Use the host sandbox or explicitly select elevated for this Windows OpenCode Relay")
+                        help="Use the host sandbox or explicitly select elevated for this Windows Relay")
     parser.add_argument("--relay-model", help="Codex transport model ID")
     parser.add_argument("--relay-effort", choices=("none", "low", "medium", "high", "xhigh", "max", "ultra"))
     parser.add_argument("--apply", action="store_true", help="Write changes. Omit to preview")

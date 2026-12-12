@@ -17,7 +17,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
-from runtime_paths import executable_path
+from runtime_paths import absolute_search_directories, executable_path
 
 OPENCODE = "opencode"
 VERSION = "2.2.5"  # Original V2 fixture version; native Windows also exercises 2.4.2.
@@ -371,7 +371,7 @@ class OpenCodeConnection:
             system_dirs = [str(system32), str(system32 / "WindowsPowerShell/v1.0"), self.env["SYSTEMROOT"]]
             # OpenCode uses Git to open the project. Windows ships PowerShell in
             # System32, while Git and newer PowerShell normally live separately.
-            search = os.pathsep.join(p for p in source_env.get("PATH", "").split(os.pathsep) if os.path.isabs(p))
+            search = os.pathsep.join(absolute_search_directories(source_env.get("PATH", "")))
             for tool in ("git.exe", "pwsh.exe"):
                 executable = shutil.which(tool, path=search) if search else None
                 if executable and Path(executable).is_absolute():
