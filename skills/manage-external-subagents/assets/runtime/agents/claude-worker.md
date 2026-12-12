@@ -6,6 +6,14 @@ Use `claude_worker.py` through a fresh native `claude-relay`. This manual is the
 
 Copy the shell assignments from the rendered Relay instructions into each shell invocation below. They identify the Python interpreter, the worker script in this copy and the shared hook state. A fresh shell needs the same assignments.
 
+### Native Windows
+
+Use the rendered PowerShell assignments, Python 3.11 or newer, and native `claude.exe` and `codex.exe`. When PATH cannot locate them, set `EXTERNAL_SUBAGENT_CLAUDE_BIN` and `EXTERNAL_SUBAGENT_CODEX_BIN` to their absolute executable paths before rendering. Install [Git for Windows if you need Bash or Monitor](https://code.claude.com/docs/en/setup). The default Windows sandbox follows the host. Choose `EXTERNAL_SUBAGENT_WINDOWS_SANDBOX=elevated` when the host requires that backend. Codex manages sandbox provisioning. Before launching Claude, a sandboxed probe must confirm that it cannot open the current Relay control token.
+
+The worker checks the host account's selected direct API or CC Switch configuration before each run. It also examines [managed settings](https://code.claude.com/docs/en/managed-settings), including both Windows registry policy locations. An unreadable or unsupported policy, an ambiguous variable name or a conflicting route blocks launch. The API credential travels in the child environment. The temporary settings file contains no active API credentials.
+
+Windows Claude transcripts and session data live under `%LOCALAPPDATA%\CodexExternalSubagent\claude-code\<installation>\<session>`. The worker checks the saved directory identity before resume. Keep the same Windows account, state directory and project path. A separate per-session Claude home preserves the user's original files. Project and local settings remain in scope. Personal OAuth sessions, global plugins, hooks, skills, MCP configuration and existing standalone transcripts are not copied into this home. Use the reported runtime capabilities to check available integrations.
+
 ## Prepare the run
 
 Read both `RELAY_LIFECYCLE_RELAY_SCOPE` and `RELAY_LIFECYCLE_OWNER_SCOPE` from the same developer message injected at your current SubagentStart. Supply those two UUIDs to the worker. A tool-woken parent can dispatch you without receiving a separate owner message. The hook verifies the direct parent's exact turn, and the worker checks the registered pair and your native `CODEX_THREAD_ID`. A missing, ended or conflicting binding blocks launch. Each new run, including explicit session resume, requires a fresh Relay.
@@ -45,6 +53,26 @@ Read the assigned synthetic log and return errors with line references.
 TASK
 ```
 
+In PowerShell, perform the connection check first. Confirm the recipient and scope before running the second block. Copy the rendered assignments into each new shell and repeat the UTF-8 setup and argument assignments there.
+
+```powershell
+$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$workerArgs = @('-X', 'utf8', '-B', $worker_script, '--state-dir', $worker_state)
+$projectArgs = @('--cwd', 'C:\work\project')
+$check = & $worker_python -X utf8 -B $worker_script --connection-check @projectArgs
+if ($LASTEXITCODE -ne 0) { throw 'Claude connection check failed' }
+$check
+```
+
+```powershell
+$task = @'
+Read the assigned synthetic log and return errors with line references.
+'@
+$task | & $worker_python @workerArgs @projectArgs --launch --name claude-log-analysis --sandbox read-only --timeout 1800 --expect-provider-id PROVIDER_ID --expect-endpoint https://selected-provider.example --owner-scope OWNER_UUID --relay-scope RELAY_UUID
+```
+
+For a custom model file, include `'--model-config', 'C:\work\models.toml'` in `$projectArgs` for both commands.
+
 The Relay starts and keeps its own native tool execution handle, separate from the worker's control socket and run_ref; the parent never launches on its behalf or passes terminal IDs. Obtain the process exit code from that launch tool's completed result. If its handle is unavailable, retrieve the same command's completion record from the native chat or ask the parent for that record. Initial tool yield is at most one second. Execute parent-supplied acceptance commands with their timeout and recipient arguments intact. Missing timeout or recipient expectations fail before task processing. Compare `worker.started.timeout_seconds` and the journal's value with the assignment; a different value is an acceptance failure. Choose read-only for research/review or workspace-write for bounded edits; assigned file ownership remains a task constraint. Preserve unrelated edits. Selected UTF-8 context files may each be at most 100 KB. Supply relevant project instructions, not broad memory exports. Never include credential files or the private connection snapshot as context. Redaction is best-effort; worker.request is the sanitized exact payload actually submitted.
 
 ## Observe and interact
@@ -72,19 +100,28 @@ De-duplicate events by run and sequence. Lost stdout/handles are recovered from 
   --events --run-ref RUN_REF --event-id SEQ --complete
 ```
 
-The reader verifies the event hash and original-text SHA-256 in code. The inline event limit is `--max-bytes` (default 16,384; maximum 65,536 bytes). For a larger event, add `--output-file /absolute/temporary/event.json`; the reader creates a new file with mode `0600` and returns its path and verification metadata. Read that complete JSON file before presenting its text, then remove the temporary copy when no longer needed; the journal remains the replay source. An existing destination is refused. A truncated tool response is not complete delivery. ACK remains a separate operation. The older bounded base64 chunk mode and explicit `--session/--run/--cwd` arguments remain available for compatibility; conflicting explicit values with `--run-ref` are refused. Never expose control tokens, credentials or hidden reasoning.
+The reader verifies the event hash and original-text SHA-256 in code. The inline event limit is `--max-bytes` (default 16,384; maximum 65,536 bytes). For a larger event, add `--output-file /absolute/temporary/event.json`; the reader creates a new private file (mode `0600` on macOS, restricted ACL on Windows) and returns its path and verification metadata. Read that complete JSON file before presenting its text, then remove the temporary copy when no longer needed; the journal remains the replay source. An existing destination is refused. A truncated tool response is not complete delivery. ACK remains a separate operation. The older bounded base64 chunk mode and explicit `--session/--run/--cwd` arguments remain available for compatibility; conflicting explicit values with `--run-ref` are refused. Never expose control tokens, credentials or hidden reasoning.
 
 Send active updates with --control steer and literal text on stdin; display the resulting worker.request. For worker.input_required retain the exact request ID. Use --control respond --request-id ID with JSON stdin. A precise authorized tool action uses {"behavior":"allow"}; denial uses {"behavior":"deny","message":"Reason"}. Questions require {"behavior":"allow","answers":{"Exact question":"Answer"}} using exact keys/options. Use answers already supplied; obtain missing task information from the parent and missing human decisions through the input tool. Silence and elapsed time grant nothing. Approval cannot expand the sandbox. Background TaskOutput access is limited to the authorized exact task ID.
+
+In PowerShell, use the same `$workerArgs` and actual run reference for each operation. Only answer a request with the matching ID and authorization. Retrieve the complete event and verify its hash before acknowledging it.
+
+```powershell
+& $worker_python @workerArgs --control poll --run-ref RUN_REF --after 0 --limit 20 --wait-ms 10000
+'{"behavior":"allow"}' | & $worker_python @workerArgs --control respond --run-ref RUN_REF --request-id REQUEST_ID
+& $worker_python @workerArgs --events --run-ref RUN_REF --event-id SEQ --complete
+& $worker_python @workerArgs --acknowledge --run-ref RUN_REF --through SEQ --sha256 EVENT_SHA256
+```
 
 ## Cancel, deliver and resume
 
 Main desktop Stop emits Interrupt. Root Stop and Relay SubagentStop also end their exact scope. Hooks publish immutable ending markers; the worker observes them and cancels/cleans processes independently of model scheduling. Old/duplicate events cannot end newer scopes. Signals and explicit --control cancel remain separate cancellation evidence.
 
-Check terminal cause, tracked process identities and removal of socket/token/private connection files. Descendants are sampled every 250 ms; a detached child escaping entirely between samples remains outside the tracking guarantee. Unknown identity is reported as cleanup unconfirmed. Desktop acceptance requires an actual Stop click and cleanup within 15 seconds of its lifecycle marker; normal completion, total timeout or manual cancel is different evidence.
+Check terminal cause, tracked process identities and removal of socket/token/private connection files. Windows uses an authenticated loopback endpoint and a Job Object that owns the sandbox process tree. Ctrl+C at the foreground launcher forwards Ctrl+Break to its worker group. On macOS, descendants are sampled every 250 ms; a detached child escaping entirely between samples remains outside the tracking guarantee. Unknown identity is reported as cleanup unconfirmed. Desktop acceptance requires an actual Stop click and cleanup within 15 seconds of its lifecycle marker; normal completion, total timeout or manual cancel is different evidence.
 
 Before returning, drain journal pages and retrieve the terminal event through `--events --run-ref RUN_REF --event-id SEQ --complete`. Require successful verification, worker exit 0 and worker.final. After obtaining the whole text and immediately before presenting it, run `--acknowledge --run-ref RUN_REF --through SEQ --sha256 EVENT_SHA256`. ACK records that the Relay obtained the event and is ready to present it; UI display is verified separately when acceptance requires it. A hash failure remains unacknowledged. Return worker.final.text exactly as final Markdown without added status, translation, preface or enclosing fence. For worker.failed/nonzero exit, report the real failure rather than answering the assignment yourself.
 
-For pause, cancel and confirm cleanup. Resume the explicit same Claude session with a fresh claude-relay, current scopes and the same cwd. Add --resume SESSION_UUID and, when available, --previous-run RUN_UUID to the launch. The parent supplies current code version, review findings and latest scope. Old permission requests expire. A missing previous-run journal can be omitted after reporting it; missing/incompatible session identity cannot justify silent restart. Old v2 Claude records remain resumable; their model field is historical and each run uses current configuration. Old Codex-backend records are not Claude sessions.
+For pause, cancel and confirm cleanup. Resume the explicit same Claude session with a fresh claude-relay, current scopes and the same cwd. Add --resume SESSION_UUID and, when available, --previous-run RUN_UUID to the launch. The parent supplies current code version, review findings and latest scope. Old permission requests expire. A missing previous-run journal can be omitted after reporting it; missing/incompatible session identity cannot justify silent restart. On macOS, old v2 Claude records remain resumable; their model field is historical and each run uses current configuration. Old Codex-backend records are not Claude sessions.
 
 A stable session lock prevents parallel runs. After abrupt death, only proven-dead owned worker/tree/group permits automatic stale-control/private-runtime recovery. Live or unknown ownership, damaged metadata and unsafe paths block recovery while preserving evidence. Do not manually remove another run's token to force resume.
 
@@ -94,4 +131,4 @@ Event journals retain 30 days with a soft 200 MB cleanup threshold. Active or un
 
 New runs use the project script names, claude-relay, claude- labels, RELAY_LIFECYCLE_* context fields, worker.* events and worker:v1 references. The reader accepts legacy ccrun:v1 references and original ds.* journal events, verifies their original hashes and preserves their original type/text/hash for retrieval and ACK. During legacy replay, ds.request/ds.final/ds.failed have the same delivery meaning as their worker.* counterparts; use the original record's hash for ACK. Old event files are not rewritten. Verified cleanup can recognize old ds-claude-runtime- records. New starts require claude-relay; CC-Relay and DS-Relay are accepted only for ending registered old scopes. Cached old roles cannot create new bindings.
 
-Launches and controls use the rendered role's explicit `--state-dir`. Existing callers that omit it use `external-subagent-state` under `CODEX_HOME` (default `~/.codex`). External children remain inside Claude Code and follow its configured model selection. Claude skills/plugins/MCP remain available within scope; Codex-only capabilities require selected parent-supplied context.
+Launches and controls use the rendered role's explicit `--state-dir`. Existing callers that omit it use `external-subagent-state` under `CODEX_HOME` (default `~/.codex`). External children remain inside Claude Code and follow its configured model selection. Available Claude skills, plugins and MCP tools remain subject to scope; Codex-only capabilities require selected parent-supplied context.

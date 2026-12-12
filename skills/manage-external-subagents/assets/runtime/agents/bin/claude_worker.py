@@ -1405,7 +1405,13 @@ def launch_worker(task, lifecycle):
                                   creationflags=subprocess.CREATE_NEW_PROCESS_GROUP) as proc:
                 prior = signal.signal(signal.SIGBREAK, signal.default_int_handler)
                 try:
-                    proc.communicate(frame)
+                    try:
+                        # A blocking Win32 process wait defers Python's
+                        # console signal handlers until the worker has exited.
+                        proc.communicate(frame, timeout=0.25)
+                    except subprocess.TimeoutExpired:
+                        while proc.poll() is None:
+                            time.sleep(0.1)
                 except KeyboardInterrupt:
                     # A new console process group ignores the parent's Ctrl+C.
                     # Send Ctrl+Break to this worker group so it can journal

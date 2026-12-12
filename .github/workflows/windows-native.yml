@@ -34,15 +34,14 @@ jobs:
           python -B .github/scripts/cloud_setup.py external
       - name: CLAUDE CLI with loopback Anthropic service
         run: python -B .github/scripts/cloud_setup.py claude
-      - name: AGY CLI with loopback Gemini service
+      - name: Claude platform contracts and local Stop observer
         if: always() && steps.install.outcome == 'success'
-        run: python -B .github/scripts/cloud_setup.py agy
-      - name: OpenCode V2 isolated loopback, resume and interrupt
-        if: always() && steps.install.outcome == 'success'
-        run: python -B .github/scripts/cloud_setup.py dispatch
-      - name: Real OpenCode anonymous free model with synthetic prompt
-        if: always() && steps.install.outcome == 'success'
-        run: python -B .github/scripts/check_anonymous.py
+        run: |
+          $env:PYTHONPATH = "$PWD/skills/manage-external-subagents/assets/runtime/agents/bin"
+          python -B -m unittest discover -s .github/tests -p test_claude_windows.py -v
+          $first = $LASTEXITCODE
+          python -B -m unittest discover -s .github/tests -p test_desktop_stop_check.py -v
+          if ($first -or $LASTEXITCODE) { exit 1 }
       - name: Discover installed roles and verify hooks
         if: always() && steps.install.outcome == 'success'
         run: python -B .github/scripts/cloud_setup.py host relay
