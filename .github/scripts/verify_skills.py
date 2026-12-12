@@ -92,7 +92,7 @@ def verify():
         if sys.platform == "win32":
             runtime = dest / "manage-external-subagents/assets/runtime/agents/bin"
             subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(root / ".github/tests"),
-                            "-p", "test_windows_runtime.py", "-v"], cwd=home, check=True,
+                            "-p", "test_*.py", "-v"], cwd=home, check=True,
                            env={**env, "PYTHONPATH": str(runtime)})
 
 

@@ -1262,6 +1262,9 @@ def run_worker(name, cwd, task, timeout=1800, executable=CLAUDE,
                 reason = (failure or input_fault or controller.stop_reason or
                           ("missing Claude init" if not session_seen else
                            "incomplete or empty Claude result"))
+                if os.name == "nt" and reason == "missing Claude init":
+                    reason += ("; check the native Claude and Codex versions, sandbox setup and project path. "
+                               "Claude can reject paths under restricted user-profile folders before startup.")
                 controller.commit_terminal()
                 emit("worker.failed", session_id=session_id, exit_code=code, reason=reason)
                 outcome = {"timeout": "timed_out", "cancelled": "cancelled", "cancelled by signal": "cancelled"}.get(

@@ -86,7 +86,7 @@ def decode_windows_hook(source):
     return None
 
 
-def lifecycle_registered(groups, cli, expected_command, expected_python=None):
+def lifecycle_registered(groups, cli, expected_command):
     windows = sys.platform == "win32"
     for group in groups:
         if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
@@ -105,8 +105,9 @@ def lifecycle_registered(groups, cli, expected_command, expected_python=None):
             if not isinstance(source, str):
                 continue
             if windows:
-                match = WINDOWS_HOOK.fullmatch(decode_windows_hook(source) or "")
-                if match is None:
+                decoded = decode_windows_hook(source)
+                match = WINDOWS_HOOK.fullmatch(decoded or "")
+                if match is None or decoded != f"{hook.get('command')}\nexit $LASTEXITCODE":
                     continue
                 python, script, state = map(unescape_powershell, match.groups())
                 command = [python, "-B", script, "--hook", "--state-dir", state]
@@ -117,8 +118,9 @@ def lifecycle_registered(groups, cli, expected_command, expected_python=None):
                     continue
             if command[1:] == expected_command:
                 python = Path(command[0])
-                if (python.is_absolute() and python.is_file() and os.access(python, os.X_OK)
-                        and (expected_python is None or python == expected_python)):
+                # Hooks are shared by all roles. A later install can use a new
+                # Python while earlier workers still use their own interpreter.
+                if python.is_absolute() and python.is_file() and os.access(python, os.X_OK):
                     return True
     return False
 
@@ -126,7 +128,6 @@ def lifecycle_registered(groups, cli, expected_command, expected_python=None):
 def inspect_relay(cli, entry, role_path, target, state, hooks_path, hooks, hooks_issue):
     windows = sys.platform == "win32"
     issues = []
-    worker_python = None
     role_present = role_path.is_file()
     try:
         contents = read_file(role_path)
@@ -182,8 +183,6 @@ def inspect_relay(cli, entry, role_path, target, state, hooks_path, hooks, hooks
                             issues.append(f"Worker state binding does not match {state}: {role_path}")
                     elif not bound.is_file() or not os.access(bound, os.X_OK):
                         issues.append(f"{label} is missing or not executable: {bound}")
-                    elif windows and key == "worker_python":
-                        worker_python = bound
 
     required_files = [target / "agents" / f"{cli}-worker.md"]
     modules = [*SHARED_WORKER_MODULES, f"{cli}_worker", f"{cli}_connection"]
@@ -201,7 +200,7 @@ def inspect_relay(cli, entry, role_path, target, state, hooks_path, hooks, hooks
         command = ["-B", str(lifecycle), "--hook", "--state-dir", str(state)]
         for event in LIFECYCLE_EVENTS:
             role = cli if event in ("SubagentStart", "SubagentStop") else None
-            if not lifecycle_registered(hooks.get(event, []), role, command, worker_python):
+            if not lifecycle_registered(hooks.get(event, []), role, command):
                 issues.append(f"{event} lacks a matching executable lifecycle hook in {hooks_path}")
     result = {"connection": entry["connection"], "role_present": role_present,
               "healthy": not issues, "issues": issues}

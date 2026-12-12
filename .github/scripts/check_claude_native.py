@@ -14,7 +14,6 @@ import sys
 import tempfile
 import threading
 import time
-from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -98,83 +97,6 @@ class MessagesFixture(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({**message, "content": [block], "stop_reason": stop}).encode())
 
 
-def diagnose_startup(root, cwd, state, env):
-    """Reproduce startup only, without changing the worker's stderr privacy rules."""
-    import claude_worker as worker
-    import worker_runtime as runtime
-    import windows_runtime
-
-    # Use only the test's allow-listed environment and synthetic loopback key.
-    assert env["ANTHROPIC_API_KEY"] == KEY and urlsplit(env["ANTHROPIC_BASE_URL"]).hostname == "127.0.0.1"
-    session = str(uuid4())
-    temp = root / "startup-probe"
-    runtime.ensure_private_directory(temp)
-    token = state / "control_tokens" / (session + ".probe")
-    runtime._write_private_json(token, {"probe": True})
-    with patch.dict(os.environ, env, clear=True):
-        snapshot = worker.resolve_connection(cwd, model_override=MODEL)
-        settings = snapshot.write_settings(temp)
-        data, _ = runtime.native_data_directory(state, worker.BACKEND, session, None)
-        child = snapshot.child_environment(env)
-        child.update(CLAUDE_CONFIG_DIR=str(data), TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp),
-                     CLAUDE_CODE_TMPDIR=str(temp), CLAUDE_CODE_SDK_READS_SESSION_STATE="1")
-        argv = worker.claude_command("claude-native-test", "workspace-write", session, False,
-                                     env["EXTERNAL_SUBAGENT_CLAUDE_BIN"],
-                                     connection=snapshot, settings_path=settings)
-        # Inspect only expected inputs inside the same elevated sandbox. Never
-        # log the environment, control token, settings contents or model input.
-        probe = r"""
-import json,os,shutil,sys,subprocess
-from pathlib import Path
-info={"git":shutil.which("git.exe"),"bash":shutil.which("bash.exe"),"pwsh":shutil.which("pwsh.exe"),
-      "git_bash":os.environ.get("CLAUDE_CODE_GIT_BASH_PATH"),
-      "has_key":bool(os.environ.get("ANTHROPIC_API_KEY")),
-      "cwd":os.getcwd(), "stdin":os.fstat(0).st_mode}
-for key, path in (("cli",sys.argv[1]), ("settings",sys.argv[sys.argv.index("--settings")+1])):
-    if key == "settings" and path.startswith("{"):
-        info[key] = "inline JSON" if isinstance(json.loads(path), dict) else "invalid"
-        continue
-    try:
-        with open(path,"rb") as file:
-            file.read(1)
-        info[key]="readable"
-    except OSError as e:
-        info[key]=str(e)
-for name in ("CLAUDE_CONFIG_DIR","TEMP","TMP","CLAUDE_CODE_TMPDIR"):
-    try:
-        path=Path(os.environ[name]) / "startup-access-check"
-        with path.open("xb"):
-            pass
-        path.unlink()
-        info[name]=str(path.parent)
-    except (OSError,KeyError) as e:
-        info[name]=str(e)
-print(json.dumps(info),file=sys.stderr,flush=True)
-sys.exit(subprocess.run(sys.argv[1:]).returncode)
-"""
-        command = worker.sandbox_command([sys.executable, "-I", "-B", "-c", probe, *argv], cwd, state,
-                                         temp, "workspace-write", env["EXTERNAL_SUBAGENT_CODEX_BIN"],
-                                         data_dir=data, token_path=token)
-        proc = windows_runtime.popen_job(command, cwd=cwd, env=child, stdin=subprocess.PIPE,
-                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        handshake = {"type": "control_request", "request_id": "probe",
-                     "request": {"subtype": "initialize", "hooks": {"PreToolUse": [
-                         {"matcher": ".*", "hookCallbackIds": ["claude_policy"], "timeout": 60}]}}}
-        try:
-            try:
-                out, err = proc.communicate((json.dumps(handshake) + "\n").encode(), timeout=30)
-            except subprocess.TimeoutExpired:
-                runtime.stop_group(proc)
-                out, err = proc.communicate(timeout=5)
-            print(json.dumps({"startup_probe_exit": proc.returncode,
-                              "sandbox_stderr": err.decode("utf-8", "replace")[-4000:].replace(KEY, "[redacted]"),
-                              "stdout_prefix": out.decode("utf-8", "replace")[:300].replace(KEY, "[redacted]")}),
-                  flush=True)
-        finally:
-            runtime.stop_group(proc)
-            token.unlink(missing_ok=True)
-
-
 def verify(root, server, args):
     sys.path.insert(0, str(args.bin_dir))
     import worker_runtime as runtime
@@ -215,6 +137,18 @@ def verify(root, server, args):
             raise RuntimeError((result.stdout + result.stderr)[-1000:].replace(KEY, "[redacted]"))
         return json.loads(result.stdout)
 
+    def windows_claude_processes():
+        # The elevated sandbox can broker processes outside the launcher's
+        # Job. Verify the live CLI independently without logging other tasks.
+        powershell = Path(env["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        query = """$ErrorActionPreference = 'Stop'
+$rows = @(Get-CimInstance Win32_Process -Filter "Name = 'claude.exe'" -Property ProcessId,CreationDate |
+    ForEach-Object { "$($_.ProcessId)/$($_.CreationDate.ToUniversalTime().ToFileTimeUtc())" })
+ConvertTo-Json -InputObject $rows -Compress"""
+        result = subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-Command", query],
+                                capture_output=True, check=True, encoding="utf-8", timeout=15)
+        return set(json.loads(result.stdout))
+
     def run(task, resume=None):
         owner_id, turn, relay_turn, agent = (str(uuid4()) for _ in range(4))
         owner = registry.register("owner", owner_id, turn, str(cwd))
@@ -231,6 +165,9 @@ def verify(root, server, args):
             command.extend(["--resume", resume])
         output = root / (agent + ".log")
         approved = cancelled = False
+        observe_cli = task == CANCEL and os.name == "nt"
+        baseline = windows_claude_processes() if observe_cli else set()
+        launched = set()
         started = time.monotonic()
         with output.open("wb") as sink, subprocess.Popen(
                 command, stdin=subprocess.PIPE, stdout=sink, stderr=sink, env=env, cwd=cwd) as proc:
@@ -254,6 +191,9 @@ def verify(root, server, args):
                             assert reply["status"] == "submitted"
                             approved = True
                         if event["type"] == "worker.session" and task == CANCEL and not cancelled and server.waiting.is_set():
+                            if observe_cli:
+                                launched = windows_claude_processes() - baseline
+                                assert launched, "no new Windows Claude CLI observed during the pending request"
                             assert call(*shared, "--run-ref", ref, "--control", "poll")["phase"] == "running"
                             assert call(*shared, "--run-ref", ref, "--control", "cancel")["status"] == "cancel_requested"
                             cancelled = True
@@ -269,8 +209,6 @@ def verify(root, server, args):
         if terminal["type"] != ("worker.failed" if task == CANCEL else "worker.final"):
             print(json.dumps({"events": [{k: e[k] for k in ("type", "seq", "status", "exit_code", "reason")
                                          if k in e} for e in events[-20:]], "api_paths": server.routes}), flush=True)
-            if os.name == "nt" and terminal.get("reason") == "missing Claude init":
-                diagnose_startup(root, cwd, state, env)
             raise RuntimeError(f"Unexpected terminal event: {terminal}")
         ref = next(item["run_ref"] for item in events if item["type"] == "worker.started")
         session, run_id, _ = runtime.resolve_run_reference(state, ref)
@@ -287,6 +225,8 @@ def verify(root, server, args):
         assert packet["verified"] and packet["event"] == terminal
         if task == CANCEL:
             assert cancelled and proc.returncode == 1 and terminal["reason"] == "cancelled", terminal
+            if observe_cli:
+                assert not (windows_claude_processes() & launched), "Windows Claude CLI survived cancellation"
         else:
             assert proc.returncode == 0 and terminal["text"] == (ANSWER if task == FIRST else UPDATE), terminal
             if task == FIRST:
@@ -305,6 +245,7 @@ def verify(root, server, args):
             assert receipt["delivered_through"] == terminal["seq"]
         print(json.dumps({"case": task.split()[0], "passed": True, "cli": manifest.get("cli_version"),
                           "sandbox": args.windows_sandbox if os.name == "nt" else "macOS",
+                          "windows_cancelled_processes": len(launched) if observe_cli else None,
                           "verified": True, "ack": task != CANCEL, "cleanup": True}), flush=True)
         return session
 
@@ -322,9 +263,8 @@ def main():
     parser.add_argument("--timeout", type=int, default=120)
     args = parser.parse_args()
     args.bin_dir = args.bin_dir.resolve(strict=True)
-    # On hosted Windows runners, place the test project on the checkout
-    # volume. Claude checks each workspace ancestor before authorizing Write,
-    # and the native sandbox restricts the original user's AppData tree.
+    # On hosted Windows runners Claude cannot vet targets under the host's
+    # restricted AppData tree. Keep the synthetic project on the runner drive.
     temp_parent = os.environ.get("RUNNER_TEMP") if os.name == "nt" else None
     with tempfile.TemporaryDirectory(prefix="claude-native-", dir=temp_parent) as tmp, ThreadingHTTPServer(
             ("127.0.0.1", 0), MessagesFixture) as server:

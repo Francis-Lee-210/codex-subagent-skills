@@ -45,6 +45,9 @@ class ClaudeWindowsTests(unittest.TestCase):
         self.assertNotIn("https_proxy", env)
         self.assertNotIn(self.env["ANTHROPIC_API_KEY"], snapshot._settings_json)
         self.assertNotIn(self.env["ANTHROPIC_API_KEY"], json.dumps(snapshot.public_metadata))
+        with patch.dict(self.env, {"CLAUDE_CODE_SUBAGENT_MODEL": self.env["ANTHROPIC_API_KEY"]}):
+            with self.assertRaisesRegex(connection.ConnectionError, "credential outside"):
+                self.resolve()
         if os.name == "nt":
             import windows_runtime
             private = self.root / "runtime"
@@ -89,6 +92,9 @@ class ClaudeWindowsTests(unittest.TestCase):
             system.name = "nt"
             command = worker.claude_command("claude-check", "workspace-write", "session", True,
                                              "claude.exe", connection=snapshot, settings_path=runtime / "settings.json")
+            settings = json.loads(command[command.index("--settings") + 1])
+            self.assertEqual(settings["env"]["ANTHROPIC_BASE_URL"], self.env["ANTHROPIC_BASE_URL"])
+            self.assertNotIn(self.env["ANTHROPIC_API_KEY"], " ".join(command))
             self.assertEqual(command[command.index("--setting-sources") + 1], "project,local")
             self.assertEqual(command[-2:], ["--resume", "session"])
             for mode in ("read-only", "workspace-write"):

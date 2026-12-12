@@ -8,7 +8,7 @@ import shutil
 import time
 import uuid
 
-from runtime_paths import executable_path, state_directory
+from runtime_paths import absolute_search_directories, executable_path, state_directory
 
 
 AGY = "agy"
@@ -75,7 +75,7 @@ class AgyConnection:
             root = Path(source_env["SYSTEMROOT"])
             system32 = root / "System32"
             system_dirs = [str(system32), str(system32 / "WindowsPowerShell/v1.0"), str(root)]
-            search = os.pathsep.join(p for p in source_env.get("PATH", "").split(os.pathsep) if os.path.isabs(p))
+            search = os.pathsep.join(absolute_search_directories(source_env.get("PATH", "")))
             for tool in ("git.exe", "pwsh.exe"):
                 executable = shutil.which(tool, path=search) if search else None
                 if executable and Path(executable).is_absolute():

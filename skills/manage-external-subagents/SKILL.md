@@ -7,13 +7,19 @@ description: Connect, inspect, update, troubleshoot, or remove external CLI suba
 
 外部 CLI 运行任务，Codex 的 Relay 负责委派、处理交互和回传。修改 Relay 自身使用的 Codex 模型或思考强度时，使用 `configure-subagents` 的角色配置流程。修改外部执行模型时，沿用当前连接并调整 CLI 或外部模型覆盖文件。
 
-原生 Windows 的随包 Relay 支持 OpenCode V2。使用 Windows 原生的 Codex、OpenCode 和 Python，先检查用户选定的连接和 Windows 沙箱，再预览安装。macOS 支持 OpenCode、Claude Code 和 AGY。其他组合按下文的 CLI 可行性流程处理。
+macOS 和原生 Windows 均支持 OpenCode V2、Claude Code 和 Antigravity CLI（AGY）。在 Windows 上使用原生 Python 3.11+、`codex.exe` 和选定的 `opencode.exe`、`claude.exe` 或 `agy.exe`。WSL 尚未适配。其他组合按下文的 CLI 可行性流程处理。
 
 1. 核对用户指定的 CLI、本机可执行文件、Codex 配置范围和有效外部连接。已指定供应商或 CLI 时直接检查该组合。只有 API Key 的用户先在相应 CLI 支持的本机位置完成凭据配置。需要展示错误时，只返回必要的脱敏信息。
-2. 用 [`scripts/manage_relays.py`](scripts/manage_relays.py) 查看状态、运行离线诊断或预览变更。安装前选定 CLI、连接方式和目标 Codex home。排查已有接入时，用 `doctor <cli>` 检查角色、绑定的可执行文件、运行文件和本机生命周期 hooks。根据 `issues` 报告缺项。Windows 默认沿用 Codex 沙箱。若 OpenCode 在 MXC 中无法进入项目目录，可预览仅为此 Relay 选择 `--windows-sandbox elevated` 的配置，向用户说明可能出现的系统授权。使用对应 CLI 的官方安装说明。[已支持的 CLI](references/supported-clis.md) · [English CLI guide](references/supported-clis.en.md)
+2. 用 [`scripts/manage_relays.py`](scripts/manage_relays.py) 查看状态、运行离线诊断或预览变更。安装前选定 CLI、连接方式和目标 Codex home。排查已有接入时，用 `doctor <cli>` 检查角色、绑定的可执行文件、运行文件和本机生命周期 hooks。根据 `issues` 报告缺项。使用对应 CLI 的官方安装说明。[已支持的 CLI](references/supported-clis.md) · [English CLI guide](references/supported-clis.en.md)
 3. 在新 Codex 聊天中核对角色与 hooks。使用用户同意的连接发送合成短任务，确认外部 worker 的记录、实际供应商、模型和 Codex 收到的结果。OpenCode 需要确认所选模型完成实际推理，AGY 的成功回复由 Relay 原样交付。停止、权限问答和恢复均按实际完成的检查报告。已运行的任务保留它启动时选择的连接。
 
 用户要求把 OpenCode 设为默认外部助手时，按接入参考更新所选作用域现有的任务分配规则。已点名的角色、任务需要的工具和用户授权优先。[默认外部助手设置](references/supported-clis.md#将-opencode-设为默认外部助手)
+
+## Windows 安装与排障
+
+- 新 Relay 默认沿用宿主沙箱。若 OpenCode 在 MXC 中进入项目时报 `EPERM`，可预览 `install opencode --windows-sandbox elevated`。三种 Relay 都能单独选择 `elevated`，首次设置可能需要管理员批准。更新时保留原选择，用 `--windows-sandbox host` 恢复跟随宿主。
+- Claude 项目放在 `C:\work\project` 等普通开发目录。若项目在 `%LOCALAPPDATA%\Temp` 下，Claude 可能在请求工具批准前就因无法检查上级目录而失败。AGY 使用 `--connection configured`，确认启动 Relay 的进程继承了 `GEMINI_API_KEY`，不要输出密钥。钥匙串仅适用于 macOS。
+- 区分 Codex app-server 的 `turn/interrupt` 和手动点击桌面 Stop。随附检查使用已安装的 OpenCode Relay 和本机测试进程。[Windows 桌面 Stop 验收](references/desktop-stop.zh-CN.md) · [English Stop guide](references/desktop-stop.en.md)
 
 ## 与主 Agent 交接
 

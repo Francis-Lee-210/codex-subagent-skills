@@ -2,25 +2,40 @@
 
 **English** · [简体中文](supported-clis.md)
 
-OpenCode V2 runs on native Windows and macOS. macOS also supports Claude Code and Antigravity. Install the native Codex CLI, Python 3.11+, and your selected CLI.
+Native Windows and macOS support OpenCode V2, Claude Code, and Antigravity CLI (AGY). Install the native Codex CLI, Python 3.11 or later, and the CLI you want to use. External Relays do not yet support WSL.
 
 The manager uses the current `CODEX_HOME`, which defaults to `~/.codex`. If you use a different Codex home, pass `--codex-home /absolute/path` and open Codex with that same home when you verify the setup.
 
-OpenCode 2.4.2 completed dispatch in the elevated sandbox on Windows 11 ARM64 and Windows Server 2025 x64. On our Windows 11 MXC runner, the same CLI returned `EPERM` when entering the project. The installer uses the existing sandbox settings. From the Skill folder in native Windows PowerShell, preview the installation. If OpenCode reports a workspace access error under MXC, you can select the elevated sandbox for this Relay only. Add `--windows-sandbox elevated` when previewing and applying the installation. Codex may request administrator approval to provision the sandbox. Use `--windows-sandbox host` to follow the host preference again. After approving it, apply and check the result.
+## Install on Windows
+
+Use native Windows Python and PowerShell. From this Skill's folder, run `py -3 --version` and check for Python 3.11 or later. The installer needs `codex.exe` and the actual `.exe` for your CLI. It also looks for `codex.exe` inside the npm platform package. If you only find a `.cmd` or `.ps1` launcher, set the absolute path to the native executable in the same PowerShell window, for example `$env:EXTERNAL_SUBAGENT_CLAUDE_BIN = 'C:\Tools\claude.exe'`. Replace the example path with the actual location. The variables for other CLIs are listed below.
+
+Prepare your connection as described below, then pick one command to preview the changes. The preview lists the affected files and leaves the installation unchanged.
+
+| CLI and connection | PowerShell preview command |
+| --- | --- |
+| `opencode.exe` with your existing API | `py -3 -X utf8 -B .\scripts\manage_relays.py install opencode --connection configured` |
+| `opencode.exe` with the built-in free model | `py -3 -X utf8 -B .\scripts\manage_relays.py install opencode --connection free` |
+| `claude.exe` with a direct API connection | `py -3 -X utf8 -B .\scripts\manage_relays.py install claude --connection direct` |
+| `claude.exe` with CC Switch | `py -3 -X utf8 -B .\scripts\manage_relays.py install claude --connection cc-switch` |
+| `agy.exe` with `GEMINI_API_KEY` | `py -3 -X utf8 -B .\scripts\manage_relays.py install agy --connection configured` |
+
+New Relays follow the Codex host's sandbox setting. Each Relay can opt into `--windows-sandbox elevated` independently. Other tasks keep their own settings. Codex may request administrator approval during initial setup. Updates keep the Relay's previous choice if you omit the option. Use `--windows-sandbox host` to follow the host again.
+
+After reviewing the preview, repeat that command with `--apply` and run `doctor` for the selected role. For example, these commands apply and check the direct Claude connection.
 
 ```powershell
-py -3 -B .\scripts\manage_relays.py install opencode --connection configured
-py -3 -B .\scripts\manage_relays.py install opencode --connection configured --apply
-py -3 -B .\scripts\manage_relays.py doctor opencode
+py -3 -X utf8 -B .\scripts\manage_relays.py install claude --connection direct --apply
+py -3 -X utf8 -B .\scripts\manage_relays.py doctor claude
 ```
 
-Open a new local Codex chat with the same Codex home, review the installed hooks, and dispatch a small task through the chosen provider.
+If OpenCode 2.4.2 reports `EPERM` while entering the project under MXC on Windows 11, try adding `--windows-sandbox elevated` to both the preview and apply commands. After the offline checks, open a new chat with the same Codex home to verify hooks and dispatch as described below.
 
 ## Prepare the CLI connection
 
 ### Claude Code with DeepSeek or your own API
 
-For an Anthropic-compatible API, add the applicable keys to the `env` block in your Claude Code user settings. On macOS that file is usually `~/.claude/settings.json`. If you set `CLAUDE_CONFIG_DIR`, use the `settings.json` in that directory. The example shows the DeepSeek connection fields. Choose a model and values supported by your provider. [DeepSeek's Claude Code guide](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/) · [Claude Code settings](https://code.claude.com/docs/en/settings)
+For an Anthropic-compatible API, choose `--connection direct` and add the applicable keys to the `env` block in your Claude Code user settings. The default file is `%USERPROFILE%\.claude\settings.json` on Windows and `~/.claude/settings.json` on macOS. If you set `CLAUDE_CONFIG_DIR`, use the `settings.json` in that directory. The example shows the DeepSeek connection fields. Choose a model and values supported by your provider. [DeepSeek's Claude Code guide](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/) · [Claude Code settings](https://code.claude.com/docs/en/settings)
 
 ```json
 {
@@ -32,9 +47,11 @@ For an Anthropic-compatible API, add the applicable keys to the `env` block in y
 }
 ```
 
-Enter the key in your local CLI settings and keep that file private, for example with permissions `0600`. To use Anthropic directly, keep your existing `ANTHROPIC_API_KEY` configuration. If you use environment variables, the Codex process that launches the Relay must receive them. A variable set in one terminal is available to child processes of that terminal.
+Enter the key in your local CLI settings and keep that file private with Windows file permissions or macOS mode `0600`. To use Anthropic directly, keep your existing `ANTHROPIC_API_KEY` configuration. If you use environment variables, the Codex process that launches the Relay must receive them.
 
-Choose `--connection direct` for these API connections. Direct mode checks relevant project settings for endpoint and credential conflicts. If you already use CC Switch, choose `--connection cc-switch`, then run the worker's `--connection-check` to confirm the recipient. Subscription sign-in, OAuth, and automatic proxy switching require separate support.
+Direct mode checks relevant project settings for endpoint and credential conflicts. If you already use CC Switch, choose `--connection cc-switch`, then run the worker's `--connection-check` to confirm the recipient. Subscription sign-in, OAuth, and automatic proxy switching require separate support.
+
+On Windows, use a regular development folder such as `C:\work\project`. In the `elevated` sandbox, Claude Code 2.1.332 may fail before asking for tool approval if it cannot inspect an ancestor of a path under `%LOCALAPPDATA%\Temp`. If that happens, make a project copy in an accessible development folder, start a fresh session there, and check the actual output file. Keep the original folder permissions intact. Install [Git for Windows](https://code.claude.com/docs/en/setup) if you need Bash or Monitor.
 
 ### OpenCode with the built-in free DeepSeek model
 
@@ -69,9 +86,9 @@ Check which configuration applies in your working directory. Project settings ca
 
 ### Antigravity CLI
 
-Check the CLI with `agy --version`. The adapter was tested with 1.5.25 and uses `gemini-4-hydrogen` through the Google Gemini Developer API. Get your key from your own Google AI Studio project and check that project's billing tier. To reuse `GEMINI_API_KEY`, make it available to the shell that runs the Relay. [Antigravity installation and API keys](https://antigravity.google/docs/install/) · [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing#gemini-4-hydrogen)
+Check the CLI with `agy --version`. The adapter uses `gemini-4-hydrogen` through the Google Gemini Developer API. Get your key from your own Google AI Studio project and check that project's billing tier. On Windows, choose `--connection configured` and make `GEMINI_API_KEY` available to the process that launches the Relay. A temporary variable set in a terminal will not reach an already running Codex desktop app. In the Relay's PowerShell session, `[bool]$env:GEMINI_API_KEY` checks for a value without displaying it. [Antigravity installation and API keys](https://antigravity.google/docs/install/) · [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing#gemini-4-hydrogen)
 
-For macOS Keychain, use a service name you choose. The first command prompts for the key with hidden input. Set `relay_manager` to the absolute path to `scripts/manage_relays.py` in this Skill.
+On macOS you can also inherit the environment variable. To use the macOS-only Keychain option, choose a service name and set `relay_manager` to the absolute path to `scripts/manage_relays.py` in this Skill. The first command prompts for the key with hidden input.
 
 ```sh
 security add-generic-password -a "$USER" -s my-agy-gemini -U -w
@@ -84,7 +101,7 @@ For each run or resume, use a fresh `agy-relay`. Resume with the explicit sessio
 
 ## Install, update, diagnose, or remove a Relay
 
-Set `relay_manager` to the absolute path to `scripts/manage_relays.py` in this Skill. Run the relevant command with Python 3.11 or later.
+For these macOS examples, set `relay_manager` to the absolute path to `scripts/manage_relays.py` in this Skill. Run the relevant command with Python 3.11 or later. On Windows, replace `python3 -B "$relay_manager"` with `py -3 -X utf8 -B .\scripts\manage_relays.py`.
 
 ```sh
 python3 -B "$relay_manager" status
@@ -111,4 +128,12 @@ If you want this routing rule, update the existing delegation section of the eff
 
 1. Open a new chat using the same Codex home and check that Codex loaded the selected role. Review new or changed lifecycle hooks in CLI `/hooks` or desktop **Settings → Hooks**, and grant trust where appropriate. [Codex hooks](https://developers.openai.com/codex/hooks/)
 2. With the user's authorization for the chosen recipient, dispatch a small synthetic task in an empty directory, such as asking for the exact string `relay-ok-731`. Use read-only scope. For Claude, run `--connection-check` as described in its worker manual. For OpenCode, check `connection_verified`. Each new dispatch or resume needs its own Relay and matching `SubagentStart` scope.
-3. Confirm the worker's `run_ref`, the connection and model, the exact `worker.final` text, and what Codex displayed. Follow the worker manual to verify and acknowledge the complete event. AGY returns the raw final text in its final response and reports status separately. To verify Stop, interrupt a controlled active task and check that the intended process was cancelled and cleaned up.
+3. Confirm the worker's `run_ref`, the connection and model, the exact `worker.final` text, and what Codex displayed. Follow the worker manual to verify and acknowledge the complete event. AGY returns the raw final text in its final response and reports status separately.
+
+To resume on Windows, keep the same Windows account, Relay installation, workspace, and session UUID. Preserve the native CLI data under `%LOCALAPPDATA%\CodexExternalSubagent\` and the Relay state in your Codex home when updating.
+
+## What was verified on Windows
+
+Windows 11 ARM64 and Windows Server 2025 x64 passed the [three native CLI tests in the `elevated` sandbox](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48929471486). Claude Code 2.1.332 and AGY 1.5.29 used local test APIs without paid accounts. The tests covered the supported permission flows, session resume, and cleanup after cancellation. OpenCode 2.4.2 also completed [real anonymous inference on both platforms](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48928569471). That earlier run included a Claude failure that was fixed in the subsequent run.
+
+Codex app-server `turn/interrupt` passed. A manual click on the Windows desktop Stop button still needs verification. With the OpenCode Relay installed, follow the [desktop Stop guide](desktop-stop.en.md) to check the button and process cleanup.

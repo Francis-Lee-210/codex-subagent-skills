@@ -6,11 +6,15 @@ Use `claude_worker.py` through a fresh native `claude-relay`. This manual is the
 
 Copy the shell assignments from the rendered Relay instructions into each shell invocation below. They identify the Python interpreter, the worker script in this copy and the shared hook state. A fresh shell needs the same assignments.
 
-### Native Windows
+## Native Windows
 
 Use the rendered PowerShell assignments, Python 3.11 or newer, and native `claude.exe` and `codex.exe`. When PATH cannot locate them, set `EXTERNAL_SUBAGENT_CLAUDE_BIN` and `EXTERNAL_SUBAGENT_CODEX_BIN` to their absolute executable paths before rendering. Install [Git for Windows if you need Bash or Monitor](https://code.claude.com/docs/en/setup). The default Windows sandbox follows the host. Choose `EXTERNAL_SUBAGENT_WINDOWS_SANDBOX=elevated` when the host requires that backend. Codex manages sandbox provisioning. Before launching Claude, a sandboxed probe must confirm that it cannot open the current Relay control token.
 
-The worker checks the host account's selected direct API or CC Switch configuration before each run. It also examines [managed settings](https://code.claude.com/docs/en/managed-settings), including both Windows registry policy locations. An unreadable or unsupported policy, an ambiguous variable name or a conflicting route blocks launch. The API credential travels in the child environment. The temporary settings file contains no active API credentials.
+The worker checks the host account's selected direct API or CC Switch configuration before each run. It also examines [managed settings](https://code.claude.com/docs/en/managed-settings), including both Windows registry policy locations. An unreadable or unsupported policy, an ambiguous variable name or a conflicting route blocks launch. The API credential travels in the child environment. The worker passes a credential-free JSON overlay to `--settings`. Claude can then apply it without inspecting the parent directories of the private runtime file.
+
+Keep Windows projects in a regular development folder such as `C:\work\project`. In the elevated sandbox Claude Code 2.1.332 can reject a tool target under a restricted user-profile folder such as `%LOCALAPPDATA%\Temp` before asking for approval. A readable file alone is insufficient when Claude cannot inspect an ancestor. If this occurs, use a fresh project copy in a folder the sandbox can inspect and start a fresh session there. Keep the original ACLs and Relay state protections in place. Check the actual tool result and output file before reporting a successful edit.
+
+If startup ends before `worker.session`, check the selected native executables and versions, the project path and the Windows sandbox setup. A missing initialization event alone does not identify the failed component. Retain the sanitized failure and exit code. Never publish raw provider diagnostics.
 
 Windows Claude transcripts and session data live under `%LOCALAPPDATA%\CodexExternalSubagent\claude-code\<installation>\<session>`. The worker checks the saved directory identity before resume. Keep the same Windows account, state directory and project path. A separate per-session Claude home preserves the user's original files. Project and local settings remain in scope. Personal OAuth sessions, global plugins, hooks, skills, MCP configuration and existing standalone transcripts are not copied into this home. Use the reported runtime capabilities to check available integrations.
 
