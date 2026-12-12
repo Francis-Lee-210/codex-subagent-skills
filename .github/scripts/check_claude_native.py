@@ -58,7 +58,12 @@ class MessagesFixture(BaseHTTPRequestHandler):
             self.server.resumed = FIRST in messages and ANSWER in messages
             block = {"type": "text", "text": UPDATE}
         elif main and FIRST in messages:
-            if '"type": "tool_result"' in messages:
+            result = next((item for message in reversed(body["messages"])
+                           for item in message.get("content", []) if isinstance(item, dict) and
+                           item.get("type") == "tool_result" and item.get("tool_use_id") == "toolu_native_fixture"), None)
+            if result:
+                if result.get("is_error"):
+                    self.server.tool_error = str(result.get("content", ""))[:600].replace(KEY, "[redacted]")
                 self.server.saw_result = True
                 block = {"type": "text", "text": ANSWER}
             else:
@@ -285,7 +290,13 @@ def verify(root, server, args):
         else:
             assert proc.returncode == 0 and terminal["text"] == (ANSWER if task == FIRST else UPDATE), terminal
             if task == FIRST:
-                assert approved and server.saw_result
+                if not approved or not server.saw_result or server.tool_error:
+                    raise AssertionError({"approved": approved, "saw_result": server.saw_result,
+                                          "tool_error": server.tool_error,
+                                          "file_created": (cwd / "allowed.txt").is_file(),
+                                          "progress": [(e["type"], e.get("status"), e.get("tool"))
+                                                       for e in events if e["type"] in (
+                                                           "worker.progress", "worker.input_required")]})
                 assert (cwd / "allowed.txt").read_text(encoding="utf-8") == FILE_TEXT
             else:
                 assert resume == session and server.resumed, "Claude did not restore native history"
@@ -311,11 +322,16 @@ def main():
     parser.add_argument("--timeout", type=int, default=120)
     args = parser.parse_args()
     args.bin_dir = args.bin_dir.resolve(strict=True)
-    with tempfile.TemporaryDirectory(prefix="claude-native-") as tmp, ThreadingHTTPServer(
+    # On hosted Windows runners, place the test project on the checkout
+    # volume. Claude checks each workspace ancestor before authorizing Write,
+    # and the native sandbox restricts the original user's AppData tree.
+    temp_parent = os.environ.get("RUNNER_TEMP") if os.name == "nt" else None
+    with tempfile.TemporaryDirectory(prefix="claude-native-", dir=temp_parent) as tmp, ThreadingHTTPServer(
             ("127.0.0.1", 0), MessagesFixture) as server:
         server.waiting, server.finished = threading.Event(), threading.Event()
         server.timeout_seconds = args.timeout
         server.routes = []
+        server.tool_error = None
         server.resumed = server.saw_result = False
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()

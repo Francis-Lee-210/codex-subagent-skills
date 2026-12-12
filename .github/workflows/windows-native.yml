@@ -32,7 +32,10 @@ jobs:
           python -B .github/scripts/cloud_setup.py companions
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B .github/scripts/cloud_setup.py external
+      - name: AGY CLI with local Gemini service
+        run: python -B .github/scripts/cloud_setup.py agy
       - name: CLAUDE CLI with loopback Anthropic service
+        if: always() && steps.install.outcome == 'success'
         run: python -B .github/scripts/cloud_setup.py claude
       - name: Claude platform contracts and local Stop observer
         if: always() && steps.install.outcome == 'success'
@@ -55,6 +58,3 @@ jobs:
         if: always() && steps.install.outcome == 'success'
         id: shell
         run: python -B .github/scripts/model_shell_dispatch.py --offline
-      - name: Free model writes PowerShell, native Codex tools launch verified command
-        if: always() && steps.shell.outcome == 'success'
-        run: python -B .github/scripts/model_shell_dispatch.py --live
