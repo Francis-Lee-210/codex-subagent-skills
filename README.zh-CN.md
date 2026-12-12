@@ -73,7 +73,7 @@ $setup-subagents 给当前项目推荐均衡预设。Luna Max 有 Computer Use �
 
 三种 CLI 均在 [Windows 11 ARM64 和 Windows Server 2025 x64](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48933750714) 的 `elevated` 沙箱通过验收，可为各 Relay 单独选择沙箱。Windows 11 云测中 OpenCode 2.4.2 在 MXC 下无法进入项目。Claude Code 建议使用可访问的普通开发目录，如 `C:\work\project`。Windows 上的 AGY 从启动进程继承 `GEMINI_API_KEY`。
 
-Claude Code 和 AGY 使用本机模拟接口。OpenCode 还完成了真实推理，并在脚本驱动的父回合中由本地 Qwen 生成 PowerShell 启动命令。[停止观察器](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48934450644)通过了程序中断测试。桌面按钮点击仍待验证。
+Claude Code 和 AGY 使用本机模拟接口。OpenCode 还完成了真实推理，并在脚本驱动的父回合中由本地 Qwen 生成 PowerShell 启动命令。[停止观察器](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48934450644)通过了程序中断测试。[Windows 桌面 Stop 按钮](skills/manage-external-subagents/references/desktop-stop.zh-CN.md)仍待手动验证。
 
 以 OpenCode V2 为例，你可以沿用受支持的 API，或选择当前可用的免费模型。让 Codex 检查程序和连接，先展示变更预览。
 
@@ -100,7 +100,9 @@ $manage-external-subagents 接入我已经配置好的 OpenCode，用一个小�
 
 Relay 会调用你选定的外部 CLI 和供应商。可用方式包括 Claude Code 接 DeepSeek 等兼容 API、OpenCode 沿用受支持的 API 配置或选用当前可用的内置免费 DeepSeek 模型，以及 Antigravity 接 Gemini API。在本机配置凭据，外部 API 的用量按选定供应商的规则计算。[外部 CLI 接入指南](skills/manage-external-subagents/references/supported-clis.md)
 
-Windows 测试覆盖原生进程、恢复和取消清理。Claude Code 和 AGY 使用本机模拟接口，OpenCode 另通过了匿名推理验证。Codex 中断协议已经验收。[Windows 桌面 Stop 按钮](skills/manage-external-subagents/references/desktop-stop.zh-CN.md)和 macOS 上的 AGY 按钮尚待单独实测。
+Windows 测试覆盖原生进程、恢复和取消清理。Claude Code 和 AGY 使用本机模拟接口，OpenCode 另通过了匿名推理验证。
+
+在 macOS 的 Codex 主聊天中手动点击**停止**后，主回合和 AGY Relay 均已中断。测试使用本机安装的 AGY CLI 和本地模拟接口。Interrupt hook 触发后 1.443 秒，观察器确认三个受跟踪的进程均已退出，清理完成。
 
 ## 许可证
 

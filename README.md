@@ -73,7 +73,7 @@ Start with Python 3.11+, the native Codex CLI and the CLI you want to connect. U
 
 All three CLIs passed the [Windows 11 ARM64 and Windows Server 2025 x64 tests](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48933750714) in the `elevated` sandbox. You can select this sandbox per Relay. On Windows 11, OpenCode 2.4.2 could not enter the test project under MXC. For Claude Code, use an accessible development folder such as `C:\work\project`. Windows AGY uses `GEMINI_API_KEY` from the launching process.
 
-Claude Code and AGY used local test APIs. OpenCode also ran real inference. A local Qwen model generated the PowerShell launch command with a scripted parent. [The Stop observer passed](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48934450644) with a programmatic interrupt. A desktop button click remains unverified.
+Claude Code and AGY used local test APIs. OpenCode also ran real inference. A local Qwen model generated the PowerShell launch command with a scripted parent. [The Stop observer passed](https://github.com/Francis-Lee-210/codex-subagent-skills/actions/runs/48934450644) with a programmatic interrupt. The [Windows desktop Stop button](skills/manage-external-subagents/references/desktop-stop.en.md) still needs a manual test.
 
 For example, configure a supported API in OpenCode V2 or select its available free model. Ask Codex to check the connection and show the proposed changes before applying them.
 
@@ -100,7 +100,9 @@ $manage-external-subagents Connect my existing OpenCode configuration and verify
 
 The relay uses the external CLI and the provider you select. Supported paths include Claude Code with a compatible API such as DeepSeek, OpenCode with a supported API configuration or an available built-in free DeepSeek model, and Antigravity with the Gemini API. Configure the provider credentials locally. External API usage follows the selected provider's terms. [External CLI setup](skills/manage-external-subagents/references/supported-clis.en.md)
 
-The Windows tests covered native processes, recovery and cancellation. Claude Code and AGY used local test APIs. OpenCode also passed a separate anonymous inference check. We verified the Codex interrupt protocol. The [Windows desktop Stop button](skills/manage-external-subagents/references/desktop-stop.en.md) and the separate macOS AGY button test are still pending.
+The Windows tests covered native processes, recovery and cancellation. Claude Code and AGY used local test APIs. OpenCode also passed a separate anonymous inference check.
+
+On macOS, manually clicking **Stop** in the main Codex chat interrupted both the main turn and the AGY Relay. The test used the installed AGY CLI with a local mock API. The observer confirmed that all three tracked processes had exited and cleanup was complete 1.443 seconds after the Interrupt hook fired.
 
 ## License
 
